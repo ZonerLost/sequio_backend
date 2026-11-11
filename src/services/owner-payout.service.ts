@@ -73,9 +73,10 @@ export interface PayoutOutcome {
  * off; `endDate` is only what was agreed, and an item still out is not a finished rental. Taking the
  * later of the two means an overrun does not pay the owner early.
  *
- * Plus `OWNER_PAYOUT_HOLD_HOURS` — 24 by default, matching the claim window the client specified.
- * Nothing opens a claim yet (Phase 4), but paying out before that window closes is what would make
- * this job wrong later, and a hold costs nothing now.
+ * Plus `OWNER_PAYOUT_HOLD_HOURS`, **0 by default**: section 3 of the specification says to pay out
+ * *"as soon as the scheduled rental period ends, without an additional 24- or 48-hour claims
+ * waiting period"*. The deposit's claim window (section 7) is a separate authorization on a
+ * separate clock and is not affected by when the rental money moves.
  */
 export const payoutDueAt = (booking: {
   endDate?: Date | null;

@@ -43,9 +43,11 @@ const run = async (): Promise<JobResult> => {
 export const releaseOwnerPayoutsJob: ScheduledJob = {
   name: "release-owner-payouts",
   /**
-   * Fifteen minutes. The payout is already deliberately held for
-   * `OWNER_PAYOUT_HOLD_HOURS` (24 by default), so the tick resolution is irrelevant to when an owner
-   * is paid — and a slower tick means fewer Stripe calls on a job that mostly finds nothing.
+   * Fifteen minutes, which is now the **actual** resolution of an owner's payout rather than a
+   * detail hidden behind a longer hold: with `OWNER_PAYOUT_HOLD_HOURS` at 0 a rental that ends at
+   * 14:02 pays out on the 14:15 tick. That is well inside "as soon as the rental period ends" —
+   * Stripe and the receiving bank add far more than fifteen minutes — and a slower tick means
+   * fewer Stripe calls on a job that mostly finds nothing. Shorten it only with a reason.
    */
   everyMs: 15 * 60 * 1000,
   run,

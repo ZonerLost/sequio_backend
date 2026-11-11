@@ -103,13 +103,22 @@ export const ENV = {
   /**
    * How long after a rental ends before the owner's share is transferred.
    *
-   * 24 hours, to match the claim window the client specified: the owner has 24 hours from the actual
-   * return to open a claim, and paying them out before that window closes would mean reversing a
-   * transfer to fund a deposit capture. Phase 4 has not been built, so nothing opens a claim yet —
-   * but the hold is what makes this job correct when it is, rather than something to remember to
-   * add later.
+   * **Zero, because the specification forbids a wait** — section 3, verbatim: *"Initiate payout as
+   * soon as the scheduled rental period ends, **without an additional 24- or 48-hour claims waiting
+   * period**; actual bank timing depends on Stripe and the bank."*
+   *
+   * This defaulted to 24 to "match the claim window", which conflated two different clocks. The
+   * claim window in section 7 runs against the **security deposit** — a separate card
+   * authorization that stays held across it — not against the rental payment. Holding the rental
+   * money as well bought nothing a claim could ever spend, and delayed every owner by a day in
+   * exchange.
+   *
+   * The knob stays rather than being deleted: if the client reverses this, a hold is one variable
+   * rather than a code change. `|| 0` would discard an explicit 0, so the fallback is explicit.
    */
-  OWNER_PAYOUT_HOLD_HOURS: Number(process.env.OWNER_PAYOUT_HOLD_HOURS) || 24,
+  OWNER_PAYOUT_HOLD_HOURS: Number.isFinite(Number(process.env.OWNER_PAYOUT_HOLD_HOURS))
+    ? Math.max(0, Number(process.env.OWNER_PAYOUT_HOLD_HOURS))
+    : 0,
 
   /**
    * Which accounts the 18+ requirement applies to: `off`, `new_accounts` or `all`.
