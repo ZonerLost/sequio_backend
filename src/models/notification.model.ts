@@ -21,6 +21,8 @@ export const NOTIFICATION_TYPES = [
   "refund_requested",
   "refund_approved",
   "refund_declined",
+  /** Section 9: the photo prompt ~30 minutes before the scheduled return. */
+  "return_photo_reminder",
   "review_received",
   "message_received",
   "dispute_opened",

@@ -234,6 +234,32 @@ export async function notifyCancellationSettlement(
 }
 
 /**
+ * Reminds the renter to photograph the item before giving it back.
+ *
+ * Section 9 asks for this "about 30 minutes before scheduled return", and the reason is evidential
+ * rather than cosmetic: the return photos are half of what decides a damage claim, and the moment
+ * they are worth taking is the one moment nobody is thinking about them. `screen` points at the
+ * booking so the app can open straight into the camera, which is the rest of that requirement.
+ *
+ * Photography is "strongly encouraged, but not mandatory at launch" (section 9), so this is a
+ * prompt and never a block — nothing downstream refuses a return that has no photos.
+ */
+export async function notifyReturnPhotoReminder(
+  renterId: string,
+  itemTitle: string,
+  bookingId: string
+): Promise<void> {
+  if (!renterId) return;
+  await notificationService.send({
+    userId: renterId,
+    type: "return_photo_reminder",
+    title: "Time to photograph the item",
+    body: `You are due to return "${itemTitle}" soon. Take a few photos of it first — they are what settles any disagreement about its condition.`,
+    data: { bookingId, screen: "booking_detail" },
+  });
+}
+
+/**
  * Tells the owner a refund is waiting on their decision.
  *
  * The amount is in the body on purpose: this is a request to give money back, and a notification

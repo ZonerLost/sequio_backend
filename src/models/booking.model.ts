@@ -227,6 +227,17 @@ export interface IBooking extends Document {
     ownerRetainedCents?: number;
     platformRetainedCents?: number;
   };
+  /**
+   * When a timed reminder was sent, so it is sent once.
+   *
+   * A scheduler lease makes a double-run unlikely rather than impossible, and these jobs filter on
+   * state rather than on time alone (the scheduler contract). A reminder has no state of its own
+   * to filter on, so it gets a timestamp — absent means "not sent", which is true of every booking
+   * that predates this and needs no migration (DO-NOT #13).
+   */
+  reminders?: {
+    returnPhotoSentAt?: Date;
+  };
   acceptedAt?: Date;
   cancelledAt?: Date;
   /** Set only when an administrator cancelled it, so the audit trail survives. */
@@ -389,6 +400,10 @@ const BookingSchema = new Schema<IBooking>(
       },
       ownerRetainedCents: { type: Number },
       platformRetainedCents: { type: Number },
+    },
+    // Internal only: no Joi key anywhere, so a client cannot set it (DO-NOT #2).
+    reminders: {
+      returnPhotoSentAt: { type: Date },
     },
     acceptedAt: Date,
     cancelledAt: Date,

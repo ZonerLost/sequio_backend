@@ -74,6 +74,19 @@ export const CANCELLATION_POLICY = {
    * from it.
    */
   DEFAULT_HANDOVER_HOUR: 9,
+  /**
+   * The hour a rental is assumed to end when the booking carries no `pickupTimeTo`.
+   *
+   * 23:59 rather than a plausible-looking 18:00, and the asymmetry with `DEFAULT_HANDOVER_HOUR` is
+   * deliberate. Both defaults err the same way — **later** — but that means something different at
+   * each end: a later assumed start pushes the cancellation boundaries later, and a later assumed
+   * end cannot pay an owner for a rental that is still running. Guessing 18:00 on a booking whose
+   * renter keeps the item until the evening pays the owner while the item is still out; guessing
+   * the end of the day is at worst a few hours of patience. The 12 bookings that do carry
+   * `pickupTimeTo` say 06:00 PM or 08:00 PM, so a stored value is used whenever there is one.
+   */
+  DEFAULT_RETURN_HOUR: 23,
+  DEFAULT_RETURN_MINUTE: 59,
 } as const;
 
 /** `full` and `none` are self-explanatory; `partial` is the 24–48h band. */
@@ -90,6 +103,19 @@ export interface RentalStart {
 export interface StartableBooking {
   startDate: Date | string;
   pickupTimeFrom?: string | null;
+}
+
+export interface RentalEnd {
+  at: Date;
+  timeZone: string;
+  timeZoneSource: TimeZoneSource;
+  /** Whether the time of day came from the booking or from `DEFAULT_RETURN_HOUR`. */
+  clockSource: "pickup_time" | "default_hour";
+}
+
+export interface EndableBooking {
+  endDate: Date | string;
+  pickupTimeTo?: string | null;
 }
 
 /**
@@ -114,6 +140,42 @@ export const rentalStartsAt = (
         ...date,
         hour: clock?.hour ?? CANCELLATION_POLICY.DEFAULT_HANDOVER_HOUR,
         minute: clock?.minute ?? 0,
+      },
+      timeZone
+    ),
+    timeZone,
+    timeZoneSource: source,
+    clockSource: clock ? "pickup_time" : "default_hour",
+  };
+};
+
+/**
+ * When the scheduled rental actually ends, as an instant. The mirror of `rentalStartsAt`.
+ *
+ * Same two halves and the same trap: the calendar date comes from `endDate` read in UTC, and the
+ * time of day from `pickupTimeTo` read in the **listing's** zone. `endDate` is 00:00 UTC on 18 of
+ * 23 bookings, so reading it as an instant ends the rental 19:00 the evening *before* its last day
+ * in Montreal — which would pay the owner, and move the booking to `awaiting_return`, while the
+ * renter still has the item for another day. That is DO-NOT #16 at the far end of the rental.
+ *
+ * `pickupTimeTo` is the same 12-hour format as `pickupTimeFrom` ("06:00 PM"), so it goes through
+ * `parseClockTime` for the same reason: `parseInt("06:00 PM")` is six, and six in the morning is
+ * not when anybody returns a drill.
+ */
+export const rentalEndsAt = (
+  booking: EndableBooking,
+  location?: TimeZoneLocation | null
+): RentalEnd => {
+  const { timeZone, source } = timeZoneFor(location);
+  const date = calendarDateOf(new Date(booking.endDate));
+  const clock = parseClockTime(booking.pickupTimeTo);
+
+  return {
+    at: instantFromParts(
+      {
+        ...date,
+        hour: clock?.hour ?? CANCELLATION_POLICY.DEFAULT_RETURN_HOUR,
+        minute: clock?.minute ?? CANCELLATION_POLICY.DEFAULT_RETURN_MINUTE,
       },
       timeZone
     ),

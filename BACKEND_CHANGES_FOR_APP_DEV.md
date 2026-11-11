@@ -102,17 +102,25 @@ pending → accepted → ready_for_handover → active → awaiting_return → r
 
 **Which of the three new ones actually occur — this matters, don't build for all of them equally:**
 
-| Status | Written by | Reachable today |
-|---|---|---|
-| `returned_awaiting_inspection` | `PUT /bookings/:id/return` | **Yes, as soon as you ship §4.** Add it. |
-| `ready_for_handover` | nothing yet — needs a scheduler job that does not exist | No. Handle defensively, no screen. |
-| `awaiting_return` | nothing yet — same | No. Handle defensively, no screen. |
+**All three now occur. Add all three.**
 
-So the one you must add is **`returned_awaiting_inspection`**: "Returned — awaiting inspection". The
-other two are declared, accepted as valid input by several guards, and documented in the lifecycle,
-but no code transition produces them. They will start appearing when the backend adds rental
-auto-completion. Make the status switch fall through to a readable default rather than rendering
-blank, and you are covered either way.
+| Status | Written by | Suggested label |
+|---|---|---|
+| `ready_for_handover` | the backend, once the rental has begun and been paid for | "Ready for handover" |
+| `awaiting_return` | the backend, once the rental period has ended with the item still out | "Return due" |
+| `returned_awaiting_inspection` | `PUT /bookings/:id/return` | "Returned — awaiting inspection" |
+
+The first two are written by a scheduled job (added 2026-11-11), so they appear **without anyone
+tapping anything** — a booking you are showing as "Confirmed" will become "Ready for handover" on
+its own when the rental starts. Two consequences for the app:
+
+- **A booking's status can change while the screen is open.** Refresh on resume, or the renter sees
+  a stale label on the morning of their rental.
+- **`ready_for_handover` is where the handover button belongs** (§4). It is the state that means
+  "today is the day" — and it is also cancellable, which `accepted` and `active` are not both.
+
+Make the status switch fall through to a readable default regardless, so a future state never
+renders blank.
 
 Two more things in the same file:
 

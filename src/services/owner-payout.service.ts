@@ -8,6 +8,8 @@ import {
   stripeConfigured,
 } from "../helpers/stripe.helper";
 import { recordMoneyEvent } from "../helpers/money-event.helper";
+import { rentalEndsAt, EndableBooking } from "../helpers/cancellation.helper";
+import { TimeZoneLocation } from "../helpers/timezone.helper";
 import { ENV } from "../config/env";
 import { logger } from "../config/logger";
 
@@ -77,16 +79,34 @@ export interface PayoutOutcome {
  * *"as soon as the scheduled rental period ends, without an additional 24- or 48-hour claims
  * waiting period"*. The deposit's claim window (section 7) is a separate authorization on a
  * separate clock and is not affected by when the rental money moves.
+ *
+ * **The scheduled end comes from `rentalEndsAt`, never from `endDate` as stored.** 18 of 23
+ * bookings hold `endDate` at 00:00 UTC — a calendar date, not an instant — so the raw value ends
+ * the rental the evening before its final day in Montreal. With a 24-hour hold that error was
+ * invisible; at zero it pays the owner while the renter still has the item. Pass the listing's
+ * `location` so the zone is the listing's rather than a default.
  */
-export const payoutDueAt = (booking: {
-  endDate?: Date | null;
-  returned?: { at?: Date | null } | null;
-}): Date | null => {
+export const payoutDueAt = (
+  booking: {
+    endDate?: Date | null;
+    returned?: { at?: Date | null } | null;
+    pickupTimeTo?: string | null;
+  },
+  location?: TimeZoneLocation | null
+): Date | null => {
   const returnedAt = booking.returned?.at ? new Date(booking.returned.at) : null;
-  const endDate = booking.endDate ? new Date(booking.endDate) : null;
+  const scheduledEnd = booking.endDate
+    ? rentalEndsAt(booking as EndableBooking, location).at
+    : null;
+  /**
+   * The later of the two, as before. An overrun must not pay the owner on the agreed date while
+   * the item is still out, and an early return must not pay before the rental was scheduled to
+   * end — "as soon as the scheduled rental period ends" is the specification's own wording.
+   */
   const basis =
-    returnedAt && endDate ? new Date(Math.max(returnedAt.getTime(), endDate.getTime()))
-    : returnedAt ?? endDate;
+    returnedAt && scheduledEnd
+      ? new Date(Math.max(returnedAt.getTime(), scheduledEnd.getTime()))
+      : returnedAt ?? scheduledEnd;
   if (!basis) return null;
   return new Date(basis.getTime() + ENV.OWNER_PAYOUT_HOLD_HOURS * 60 * 60 * 1000);
 };
@@ -322,10 +342,12 @@ export class OwnerPayoutService {
     for (const candidate of candidates) {
       if (outcomes.length >= limit) break;
       const booking = await BookingModel.findById(candidate.booking)
-        .select("endDate returned status")
+        .select("endDate pickupTimeTo returned status item")
+        .populate<{ item?: { location?: TimeZoneLocation } }>("item", "location")
         .lean();
       if (!booking) continue;
-      const due = payoutDueAt(booking);
+      // The listing's zone, not the server's: see `payoutDueAt`.
+      const due = payoutDueAt(booking, booking.item?.location ?? null);
       if (!due || due > now) continue;
       outcomes.push(await this.release(String(candidate._id)));
     }

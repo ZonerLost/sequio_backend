@@ -71,7 +71,12 @@ calling a protected internal endpoint. Also dependency-free, but it adds infrast
 
 Either way the jobs must be **idempotent** and must record what they did — these ticks move money.
 
-### 1b. The state machines
+### 1b. The state machines — **built**
+
+**Completed 2026-11-11.** All nine booking statuses are now reachable: `advance-booking-states`
+writes `ready_for_handover` and `awaiting_return`, which the enum declared and nothing produced.
+Section 9's 30-minute return photo reminder ships with it. The remaining reminders (12h/22h/24h) and
+the deposit release count against the claim window and wait on Phase 3.
 
 Today: 6 booking statuses, 4 payment statuses, no deposit concept. Required: 8 booking states, 7
 payment states, 9 deposit states, tracked **independently** of each other.
