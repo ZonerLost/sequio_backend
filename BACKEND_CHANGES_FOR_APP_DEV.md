@@ -107,6 +107,7 @@ pending → accepted → ready_for_handover → active → awaiting_return → r
 | Status | Written by | Suggested label |
 |---|---|---|
 | `ready_for_handover` | the backend, once the rental has begun and been paid for | "Ready for handover" |
+| | *an **unpaid** booking stays `accepted` — it never reaches this state* | |
 | `awaiting_return` | the backend, once the rental period has ended with the item still out | "Return due" |
 | `returned_awaiting_inspection` | `PUT /bookings/:id/return` | "Returned — awaiting inspection" |
 
@@ -467,7 +468,7 @@ That an owner has been suspended for repeated cancellations is a disclosure abou
 
 ---
 
-## 7. Notifications — four new types, and a bug hiding all of them
+## 7. Notifications — five new types, and a bug hiding all of them
 
 | `type` | To | `data` |
 |---|---|---|
@@ -475,8 +476,14 @@ That an owner has been suspended for repeated cancellations is a disclosure abou
 | `refund_requested` | owner | `bookingId`, `requestId`, `screen` |
 | `refund_approved` | renter | `bookingId`, `requestId`, `screen` |
 | `refund_declined` | renter | `bookingId`, `requestId`, `screen` |
+| `return_photo_reminder` | renter | `bookingId`, `screen` |
 
 The three with `requestId` should deep-link to the request, not just the booking.
+
+**`return_photo_reminder` should open the camera, not just the booking.** It arrives about 30
+minutes before the rental is due back and exists to get the return photos taken — tapping it into a
+booking detail screen that needs two more taps to reach the camera wastes most of its value. It is
+sent once per booking and never repeats.
 
 `booking_cancelled_refund` is separate from the existing `booking_cancelled` on purpose: an owner
 cancelled on 30 hours before the start keeps part of the price **and** is being asked about the rest.
@@ -655,7 +662,7 @@ Three backend switches are built and off. Each needs the app ready **before** it
 **Notifications**
 
 - [ ] Fix the socket listener: `conversation_updated` / `type: "notification"`
-- [ ] Four new types, deep-linking on `requestId`
+- [ ] Five new types, deep-linking on `requestId`, and `return_photo_reminder` into the camera
 
 **Profile**
 
