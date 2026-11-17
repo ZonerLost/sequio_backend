@@ -236,10 +236,12 @@ where v2 uses *tu* — which is the conflict in 6c.
 | Search Aliases | 275 | see 6d |
 | UI Strings | 42 | added to the ARB files as `cat_*` keys |
 
-`scripts/seed-catalog.cjs` now carries a `NAME_FR` lookup and writes it, so **120 of our 131
-taxonomy nodes have a French display name** once it is re-run with `--apply`. The lookup is keyed
-by the same stable slugs the seed already used, which is the single thing that made this a lookup
-instead of a migration.
+`scripts/seed-catalog.cjs` carries a `NAME_FR` lookup and **it has been applied to production on
+2026-11-17**: 12 of 12 categories, 88 of 88 subcategories and 20 of 31 item types now return a
+French display name, verified through `GET /items/catalog`. Nothing was overwritten — all 131 nodes
+held `null` beforehand, checked first. The lookup is keyed by the same stable slugs the seed already
+used, which is the single thing that made this a lookup instead of a migration, and re-running the
+seed stays idempotent.
 
 **The one id that does not match:** their category is `camping_outdoor`, ours has always been
 `camping_outdoor_recreation`, and live listings reference ours. Their French is mapped on to our
