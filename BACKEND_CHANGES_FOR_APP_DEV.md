@@ -1,9 +1,25 @@
 # What the app needs to catch up on — backend changes, Sept–Nov 2026
 
-Written for the Flutter app (`zip_rental`). Audited against the app's own source on 2026-11-11, so
-everything below is a **confirmed** gap, not a list of everything the backend can do — things the app
-already handles (dispute `myRole`, `evidenceUrlsExpireAt`, chat image messages, `create-intent`,
-payout onboarding, the `distance` filter) are deliberately left out.
+Written for the Flutter app (`zip_rental`). **Re-audited against the app's own source on
+2026-11-17**, after your "app updates according to canva" and bundle-id commits, so everything below
+is a **confirmed** gap today — not a list of everything the backend can do. Things the app already
+handles (dispute `myRole`, `evidenceUrlsExpireAt`, chat image messages, `create-intent`, payout
+onboarding, the `distance` filter) are deliberately left out.
+
+**One item is now done and has been removed from the list:** the socket listener. `chat_controller`
+reads `conversation_updated` with `type: "notification"` — that was §7's blocker and notifications
+arrive live now.
+
+> ## What changed on 2026-11-17, and why §2 is suddenly urgent
+>
+> The backend deployed four commits that had been sitting unshipped. Two of them run **scheduled
+> jobs that write booking statuses on their own**, every ten minutes, with nobody tapping anything.
+> `ready_for_handover` and `awaiting_return` are appearing in production **now**, and the app's
+> `BookingStatuses.all` does not contain either. Whatever your status switch does with an unknown
+> string, it is doing it today.
+>
+> The same deploy made notification `title` and `body` arrive **translated** into the recipient's
+> language, and started sending `return_photo_reminder` to real renters.
 
 | | |
 |---|---|
@@ -21,12 +37,13 @@ dollars are expected — `amount: 4000` is read as $4,000 and refused by the cap
 
 | | Section | Why |
 |---|---|---|
+| **Now** | 2 | Two unknown statuses are being written in production as of 17 Nov, automatically |
 | **Now** | 1 | A live state the app mishandles today |
-| **Now** | 2 | One unknown status appears the moment §4 ships |
+| **Now** | 12 | French: 393 strings are waiting in your repo and no screen reads them |
 | High | 3, 4, 5 | Features with no app screens at all — owners and renters cannot reach them |
-| Medium | 6 | New notifications, plus a bug that hides all notifications |
-| Low | 7, 8, 9 | Built and switched off, or cosmetic |
-| Later | 10 | Needs coordination with a backend switch |
+| Medium | 6, 7 | Owner cancellation, and five notification types |
+| Low | 8, 9 | Built and switched off, or cosmetic |
+| Later | 10, 11 | Needs coordination with a backend switch |
 
 ---
 
@@ -111,9 +128,10 @@ pending → accepted → ready_for_handover → active → awaiting_return → r
 | `awaiting_return` | the backend, once the rental period has ended with the item still out | "Return due" |
 | `returned_awaiting_inspection` | `PUT /bookings/:id/return` | "Returned — awaiting inspection" |
 
-The first two are written by a scheduled job (added 2026-11-11), so they appear **without anyone
-tapping anything** — a booking you are showing as "Confirmed" will become "Ready for handover" on
-its own when the rental starts. Two consequences for the app:
+The first two are written by a scheduled job which has been **live in production since
+2026-11-17, 10:46 UTC**, running every ten minutes. They appear **without anyone tapping
+anything** — a booking you are showing as "Confirmed" becomes "Ready for handover" on its own when
+the rental starts. Two consequences for the app:
 
 - **A booking's status can change while the screen is open.** Refresh on resume, or the renter sees
   a stale label on the morning of their rental.
@@ -468,7 +486,7 @@ That an owner has been suspended for repeated cancellations is a disclosure abou
 
 ---
 
-## 7. Notifications — five new types, and a bug hiding all of them
+## 7. Notifications — five new types, now arriving translated
 
 | `type` | To | `data` |
 |---|---|---|
@@ -489,12 +507,33 @@ sent once per booking and never repeats.
 cancelled on 30 hours before the start keeps part of the price **and** is being asked about the rest.
 "X cancelled" alone leaves them to work that out from a balance statement later.
 
-> ### These will not arrive live until a client-side bug is fixed
+> ### The socket listener is fixed — thank you
 >
-> **There is no `notification` socket event.** Notifications arrive as `conversation_updated` with
-> `type: "notification"`. The app listens for `notification`, which never fires — so every
-> notification type, not just these four, only appears on the next REST fetch. It matters more now,
-> because an owner with a refund decision waiting is the first notification worth money.
+> `chat_controller.dart` now reads `conversation_updated` with `type: "notification"`, so these
+> arrive live. There is still no `notification` socket event and there will not be one; that routing
+> is correct.
+
+### 7a. Notifications now arrive translated
+
+Since 2026-11-17, `title` and `body` are rendered in **the recipient's own language**, taken from
+their stored `language`. A French renter is told their booking was accepted in French even though
+the owner who accepted it reads English.
+
+**Nothing in the response shape changed and there is nothing you must do.** Keep displaying `title`
+and `body`. Three keys are *added* to `data`, and you may ignore all three:
+
+| Key | Example | For |
+|---|---|---|
+| `i18nKey` | `booking_request` | the catalogue entry that produced the row |
+| `i18nLang` | `fr` | the language it was rendered in |
+| `i18nParams` | `{"renterName":"Alex","itemTitle":"Scie"}` | the values, already formatted |
+
+They exist for one case: a user switches language and wants their **existing** notification list
+re-rendered. `title`/`body` alone can never do that, because they were frozen at send time — which
+they have to be, since a push notification is drawn by the operating system and no app code runs
+before it appears on the lock screen.
+
+`return_photo_reminder` is **sending to real renters now**, in French where their profile says so.
 
 ---
 
@@ -625,13 +664,106 @@ Three backend switches are built and off. Each needs the app ready **before** it
 
 ---
 
+## 12. French — 393 strings are already in your repo
+
+The client supplied *Atussa French UI Translations* on 2026-11-17: 20 pages, 394 string pairs, for
+Canadian French (fr-CA). It is almost entirely an app deliverable, and the app had **no
+localization at all** — `flutter_localizations` was declared in `pubspec.yaml` and nothing used it.
+
+### 12a. What is already committed (`0fd1488` on `main`)
+
+| File | What it is |
+|---|---|
+| `lib/l10n/app_en.arb` | 393 keys, the English from their document, each described with its source section |
+| `lib/l10n/app_fr.arb` | the same 393 keys in fr-CA |
+| `lib/l10n/app_localizations*.dart` | generated — 390 getters and 3 methods |
+| `l10n.yaml` | points `flutter gen-l10n` at them |
+| `pubspec.yaml` | `generate: true` under `flutter:` |
+
+`flutter gen-l10n` has been run against your current `main` and succeeds.
+
+### 12b. Keys are namespaced by screen, and that is not cosmetic
+
+**Five English strings take two different French translations depending on where they appear.** A
+flat English-to-French map silently picks one and is wrong half the time:
+
+| English | French | Key |
+|---|---|---|
+| Active | **Active** | `editListing_active`, `myListings_active` |
+| Active | **En cours** | `bookings_active`, `status_active` |
+| Add Item | **Ajouter** | `term_addItem_bottomNavigation` |
+| Add Item | **Publier l'annonce** | `term_addItem_finalPublishAction` |
+| Home Address | **Adresse principale** | `account_homeAddress` |
+| Home Address | **Adresse de livraison** | `checkout_homeAddress` |
+| Location | **Lieu** | `listingDetails_location` |
+| Location | **Emplacement** | `filters_location` |
+| Boost add | **Mise en vedette de l'annonce** / **Mise en vedette** | `boost_boostAdd`, `publish_boostAdd` |
+
+Three keys take parameters:
+
+```dart
+AppLocalizations.of(context).listingDetails_messagePerson(name)
+AppLocalizations.of(context).notifications_nameCancelledBookingItem(name, item)
+AppLocalizations.of(context).notifications_nameHasRequestedRentItem(name, item)
+```
+
+The client wrote those placeholders in French (`[Nom]`, `[objet]`); they were renamed to the English
+names, because ARB requires the same names in every locale or `gen-l10n` prints the literal `{nom}`
+on screen.
+
+### 12c. What is yours to do
+
+1. **Wire `MaterialApp`** — `localizationsDelegates: AppLocalizations.localizationsDelegates`,
+   `supportedLocales: AppLocalizations.supportedLocales`, and a `locale` driven by the user's choice.
+2. **Replace the literals.** 715 `Text()` widgets, roughly 313 distinct user-facing strings. The
+   catalogue covers what appeared in two demonstration videos; anything it does not cover goes back
+   to the client, which their own final checklist asks for.
+3. **`language` on the wire — one behaviour changed, read this.** You send
+   `Get.deviceLocale?.languageCode` at sign-up and at Google sign-in. The backend validates that
+   field now. **A device locale is coerced, never refused**: a phone set to Spanish registers fine
+   and is stored as English, and `fr-CA` is folded to `fr`. But `PUT /users/profile` — the explicit
+   picker — **refuses** anything but `en` or `fr` with a 400, because there a third value is a bug
+   rather than a preference. Send only `en` or `fr` from the settings screen.
+4. **`GET /languages` now returns two languages, not fifteen.** It used to advertise Arabic, Hindi,
+   Japanese and ten more, none of which has a translated string anywhere. If a picker is built from
+   that endpoint it will shrink on its own; if it is hardcoded to four (their section 23 shows
+   English / Francais / Espanol / Portuguese), drop it to two until the client supplies the others.
+5. **Persist the choice across sessions** — their section 27 asks for it explicitly. Also send
+   `Accept-Language: fr-CA`; a few endpoints return a ready-made label, and `GET /eco/my-impact` is
+   the live one (badge names and the "12 km en voiture" line come back translated).
+6. **Do not translate user-generated content** — listing titles and descriptions, messages, names,
+   addresses. The client is explicit about this and the fixed list is not for them.
+7. **Formatting**: `200,00 $`, `8 octobre 2026`, `2,5 km`, `TPS (5 %)` / `TVQ (9,975 %)` — note the
+   space before `%` in French, and that `0` is **singular** in French (`0 reservation`, not
+   `0 reservations`). `intl` is already a dependency; use `NumberFormat.currency(locale: 'fr_CA')`
+   rather than concatenating a symbol.
+
+### 12d. Three statuses have no French yet
+
+Their section 19 translates six booking statuses. The three added in November are not in their
+document, so a French user will see an English status on an otherwise French screen until the
+client supplies them: `ready_for_handover`, `awaiting_return`, `returned_awaiting_inspection`. It is
+on the list that has gone back to them; use the English label meanwhile rather than inventing one.
+
+### 12e. Section 24 is a content problem, not a translation one
+
+Their note, verbatim: the Help & Support screen holds unrelated credit FAQs, and the Privacy Policy
+screen shows content for a **different app (ZIP)**. *"Do not translate, retain, or publish those
+materials."* Confirmed still in `lib` — strings like `"Add to Dispute Letter"` and `"Access or
+request a copy of your data."` Those screens need Atussa's own content, which the client is
+supplying separately, not a French version of what is there.
+
+---
+
 ## Checklist
 
-**Required now**
+**Required now — two statuses are being written in production as you read this**
 
+- [ ] Add `ready_for_handover`, `awaiting_return` and `returned_awaiting_inspection` to
+      `BookingStatuses`, and a fall-through default for any unknown status (§2)
+- [ ] Refresh a booking on resume — its status now changes with nobody tapping anything (§2)
 - [ ] Fix `isPaid` — invert to the not-paid set (§1)
 - [ ] Add the four missing `BookingPaymentStatuses` values
-- [ ] Add `returned_awaiting_inspection` to `BookingStatuses`, and a fall-through default for unknown statuses (§2)
 
 **Handover & return** (blocks the refund-request screens)
 
@@ -661,8 +793,19 @@ Three backend switches are built and off. Each needs the app ready **before** it
 
 **Notifications**
 
-- [ ] Fix the socket listener: `conversation_updated` / `type: "notification"`
+- [x] ~~Fix the socket listener: `conversation_updated` / `type: "notification"`~~ — done
 - [ ] Five new types, deep-linking on `requestId`, and `return_photo_reminder` into the camera
+- [ ] Nothing to do for the translation: `title`/`body` already arrive in the reader's language (section 7a)
+
+**French** (section 12)
+
+- [ ] Wire `MaterialApp` with the delegates and `supportedLocales`
+- [ ] Replace the literals — 715 `Text()` widgets, ~313 distinct strings
+- [ ] Settings picker sends only `en` or `fr`; a third value is a 400 on `PUT /users/profile`
+- [ ] Language picker drops to two until the client supplies Spanish and Portuguese
+- [ ] Persist the choice; send `Accept-Language`
+- [ ] fr-CA number, date and plural formatting (zero is singular)
+- [ ] Replace the ZIP privacy and credit-FAQ content rather than translating it
 
 **Profile**
 
