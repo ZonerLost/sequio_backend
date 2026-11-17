@@ -3,6 +3,11 @@
 Written against *Atussa French UI Translations — Developer EN Final* (received 17 November 2026,
 20 pages, 394 string pairs). Audited against the backend and against `zip_rental` on the same day.
 
+**A second delivery arrived the same day:** `Atussa_Developer_Translation_EN_FR.xlsx` and
+`..._v2.xlsx`. **Use v2** — it is revised 2026-11-12, v1 is superseded, and v2 carries four rules
+v1 does not. The workbook is the *catalogue*: the 131 taxonomy names that were the largest piece of
+French outstanding. Section 6 below covers it, including the one place it contradicts the PDF.
+
 | | |
 |---|---|
 | Strings in the client's document | **394 pairs, 309 distinct English keys** |
@@ -204,17 +209,104 @@ localization."* This is that list.
    because those screens do not exist in the app yet and so were not in the videos: refund
    requested / approved / partially approved / declined, the owner's decision screen, the
    cancellation settlement wording, and the three-strike warnings.
-4. **131 catalogue names.** 12 categories, 88 subcategories, 31 item types — `nameFr` is `null` on
-   every one. Their document translates two words that appear on screen (*Électronique*, *Cuisine*)
-   and neither matches our category names (*Electronics & Technology*, *Home & Kitchen*). This is
-   the "100 catalogue entries" item from the questions sheet, and it is the single largest piece of
-   French still outstanding.
+4. ~~**131 catalogue names.**~~ **Supplied** — see section 6. 120 of 131 now have French; the
+   11 that do not are listed there and are mostly the restricted item types.
 5. **A decision on Spanish and Portuguese.** Their section 23 shows a four-language picker —
    English, Français, Español, Portuguese. Only French was supplied. `GET /languages` now returns
    English and French only; if the other two are real, they are two more full translations.
 6. **The five legal documents in French**, as promised in their section 24 note. Still outstanding,
    and still marked "Draft for review before publication" in English.
 7. **Atussa's own Help & Support and Privacy Policy content**, to replace the ZIP material.
+
+---
+
+## 6. The catalogue workbook (`..._EN_FR_v2.xlsx`, revised 2026-11-12)
+
+**Use v2 and discard v1.** They differ in four sheets, and v2's Read Me adds four rules that v1 has
+no equivalent of. v1 also says "67 item labels" where v2 says 68, and its UI strings use *vous*
+where v2 uses *tu* — which is the conflict in 6c.
+
+### 6a. What it filled in
+
+| Sheet | Rows | Matched our slugs |
+|---|---|---|
+| Categories | 12 | **11 of 12** |
+| Subcategories | 88 | **88 of 88** |
+| Item Examples | 68 | 20 of our 31 (and 46 types we do not carry) |
+| Search Aliases | 275 | see 6d |
+| UI Strings | 42 | added to the ARB files as `cat_*` keys |
+
+`scripts/seed-catalog.cjs` now carries a `NAME_FR` lookup and writes it, so **120 of our 131
+taxonomy nodes have a French display name** once it is re-run with `--apply`. The lookup is keyed
+by the same stable slugs the seed already used, which is the single thing that made this a lookup
+instead of a migration.
+
+**The one id that does not match:** their category is `camping_outdoor`, ours has always been
+`camping_outdoor_recreation`, and live listings reference ours. Their French is mapped on to our
+slug. Never rename a slug to match a translation file — that is rule 1 of the catalogue.
+
+**The 11 nodes still null**, and why that is deliberate: `weapon`, `motor_vehicle`, `child_car_seat`,
+`mobility_aid`, `trailer`, `e_bike`, `drone`, `ladder`, `climbing_equipment`, `acoustic_guitar`,
+`photo_booth`. Most are the restricted types, and their own Read Me says the file *"does not
+authorize restricted rental items"*. Inventing French for those would read as an approval nobody
+gave.
+
+### 6b. 46 item types they describe that we do not carry
+
+3D printers, bounce houses, arcade cabinets, air conditioners, augers, coolers and the like. They
+are translated in the workbook and left out of the seed rather than kept as dead keys. If the
+catalogue ever grows into them the French is already written — the workbook is the place to look.
+
+### 6c. The conflict: *tu* or *vous*
+
+**Their two documents address the user differently, and the same English string is translated both
+ways.**
+
+| | |
+|---|---|
+| The PDF, *"What are you looking for?"* | **"Que recherchez-vous?"** |
+| The workbook, `search.placeholder` | **"Qu'est-ce que tu cherches?"** |
+
+The workbook's Read Me is explicit: *"Use informal « tu » throughout the French app (brand voice:
+« As-tu ça? »)"*. The PDF contains **no `tu` at all** — 20 of its 393 strings address the reader,
+and every one uses *vous*.
+
+**Nothing has been changed over this.** All 393 PDF strings, and the 23 backend notification strings
+we wrote to match them, are in *vous*. The 42 workbook strings are in whatever the workbook says.
+Rewriting 416 strings to *tu* on the strength of one Read Me line — when their own 20-page document
+does the opposite — would be us choosing their brand voice for them.
+
+**Our recommendation: go with *tu*, and have them confirm it in one line.** The Read Me is the more
+recent document (2026-11-12) and it states the rule as a brand decision with an example, which is
+the kind of thing a client decides and a developer does not. If they confirm, it is a mechanical
+pass over the ARB files and `src/i18n/notifications.ts`, and it is far cheaper now than after the
+app has 715 widgets wired to the English.
+
+Two smaller points in the same Read Me, both already honoured by the PDF strings and by ours:
+
+- *"French « objet » (not « article ») for rentable items."* The PDF already says *objet*
+  throughout; v1 of the workbook said *article* and v2 corrected it.
+- *"Québec typography: no space before ? ! ; :"*. Honoured everywhere except the client's own
+  `Ex. :` prefixes, which appear six times in their PDF and keep a space before the colon. Left as
+  they wrote them.
+
+### 6d. The 275 search aliases are **not** imported, deliberately
+
+137 of them are French, which is genuinely valuable — French search barely works without them, and
+the seeded table has only 47 rows. But an alias is not a display name: it decides what the
+classifier believes a listing is, and `CLAUDE.md` is blunt about the failure mode being *confidently
+wrong*.
+
+- 65 of their rows point at an item type we carry and are not already in our table. The rest point
+  at the 46 types we do not have.
+- Their types are `Synonym / variant`, `Brand / contextual`, `Usage / contextual` and
+  `Faute courante`, which map to our `synonym` / `brand` / `usage` / `typo` weights. A brand filed
+  as a synonym is the shortest path to a confident wrong answer, and their own Read Me says
+  *"Brands, ambiguous terms, and contextual words require separate handling."*
+- Their sheet also carries a per-row note: *"Review ambiguity before approval."*
+
+So they go in through the admin dictionary (`PUT /admin/catalog/aliases`), reviewed, rather than as
+a bulk seed. That is what the dictionary is for, and it takes effect without an app release.
 
 ### One thing in their document answers an open question
 
