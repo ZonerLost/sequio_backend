@@ -1,4 +1,5 @@
 import Joi from "joi";
+import { languageSchema } from "./language.validator";
 import { dateOfBirthSchema, taxRegistrationSchema } from "./compliance.validator";
 import { REPORT_REASONS } from "../models/user-report.model";
 
@@ -15,7 +16,7 @@ export const updateProfileSchema = Joi.object({
    * requirement will ever be satisfied for the 37 accounts that have none.
    */
   dateOfBirth: dateOfBirthSchema.optional(),
-  language: Joi.string().optional(),
+  language: languageSchema,
   location: Joi.object({
     address: Joi.string().optional(),
     city: Joi.string().optional(),

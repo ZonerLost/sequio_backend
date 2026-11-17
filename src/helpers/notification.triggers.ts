@@ -1,3 +1,21 @@
+/**
+ * Every notification this platform sends, as a function the services call.
+ *
+ * **The text is not here any more.** It lives in `src/i18n/notifications.ts`, in English and
+ * French, and each function below names a key instead of a sentence. That move is what makes a
+ * French renter read a French notification: the language is the *recipient's*, looked up inside
+ * `notificationService.send()`, and the caller — a service, or a scheduler job with no request to
+ * read a header from — never has to know which language anybody reads.
+ *
+ * Two rules when adding one:
+ *
+ * - **Add the key to the catalogue first**, in both languages. `tsc` refuses an unknown key, which
+ *   is the point: a notification shipped English-only is not noticed by anyone who reads English.
+ * - **Never pass a pre-built sentence.** Pass the pieces as `params`. A caller that formats
+ *   `"$12.00"` or `"3 hours"` itself has made an English decision the French string cannot undo —
+ *   that is why `formatMoney` takes the language and why `settlementMessageFor` returns a key and
+ *   parameters rather than a string.
+ */
 import { notificationService } from "../services/notification.service";
 
 // Called after booking is created
@@ -10,8 +28,7 @@ export async function notifyBookingRequest(
   await notificationService.send({
     userId: ownerId,
     type: "booking_request",
-    title: "New Booking Request",
-    body: `${renterName} has requested to rent your "${itemTitle}"`,
+    i18n: { key: "booking_request", params: { renterName, itemTitle } },
     data: { bookingId, screen: "booking_detail" },
   });
 }
@@ -25,8 +42,7 @@ export async function notifyBookingAccepted(
   await notificationService.send({
     userId: renterId,
     type: "booking_accepted",
-    title: "Booking Accepted!",
-    body: `Your booking request for "${itemTitle}" has been accepted`,
+    i18n: { key: "booking_accepted", params: { itemTitle } },
     data: { bookingId, screen: "booking_detail" },
   });
 }
@@ -40,8 +56,7 @@ export async function notifyBookingDeclined(
   await notificationService.send({
     userId: renterId,
     type: "booking_declined",
-    title: "Booking Declined",
-    body: `Your booking request for "${itemTitle}" was declined`,
+    i18n: { key: "booking_declined", params: { itemTitle } },
     data: { bookingId, screen: "booking_detail" },
   });
 }
@@ -56,24 +71,17 @@ export async function notifyBookingCancelled(
   await notificationService.send({
     userId: ownerId,
     type: "booking_cancelled",
-    title: "Booking Cancelled",
-    body: `${renterName} cancelled the booking for "${itemTitle}"`,
+    i18n: { key: "booking_cancelled", params: { renterName, itemTitle } },
     data: { bookingId, screen: "booking_detail" },
   });
 }
 
 /**
- * Called when an administrator cancels a booking.
+ * Called when either party contests a recorded return time.
  *
- * Both parties are told, and the reason is included: a cancellation nobody asked for is confusing
- * enough without it being unexplained, and the renter needs to know a booking they paid for is off.
- */
-/**
- * Tells the other party that the recorded return time is being contested.
- *
- * Worth a notification rather than a quiet flag: the 24-hour inspection window, the deposit release
- * and the claim deadline all run from that timestamp, so someone disagreeing with it is time-critical
- * for both of them.
+ * The reason is the other party's own words and is passed through untranslated — it is
+ * user-generated content, which the client's localization document is explicit about leaving
+ * alone.
  */
 export async function notifyReturnTimeDisputed(
   userId: string,
@@ -84,17 +92,16 @@ export async function notifyReturnTimeDisputed(
   await notificationService.send({
     userId,
     type: "return_time_disputed",
-    title: "Return time contested",
-    body: `The other party disagrees with the recorded return time: ${reason}`,
+    i18n: { key: "return_time_disputed", params: { reason } },
     data: { bookingId, screen: "booking_detail" },
   });
 }
 
 /**
- * Tells the renter their owner pulled out.
+ * Called when an administrator cancels a booking.
  *
- * The refund status is in the body on purpose. "Your booking is cancelled" without saying what
- * happened to the money they already paid is the message most likely to generate a support ticket.
+ * Both parties are told, and the reason is included: a cancellation nobody asked for is confusing
+ * enough without it being unexplained, and the renter needs to know a booking they paid for is off.
  */
 export async function notifyBookingCancelledByOwner(
   userId: string,
@@ -107,12 +114,10 @@ export async function notifyBookingCancelledByOwner(
   await notificationService.send({
     userId,
     type: "owner_cancelled",
-    title: "Booking cancelled by the owner",
-    body:
-      `The owner cancelled your booking for "${itemTitle}": ${explanation}. ` +
-      (refunded
-        ? "You have been refunded in full."
-        : "Your refund is being processed and support has been notified."),
+    i18n: {
+      key: refunded ? "owner_cancelled_refunded" : "owner_cancelled_pending",
+      params: { itemTitle, explanation },
+    },
     data: { bookingId, screen: "booking_detail" },
   });
 }
@@ -130,18 +135,17 @@ export async function notifyOwnerStrike(
   suspensionDays: number
 ): Promise<void> {
   if (!userId) return;
-  const body =
+  const key =
     outcome === "suspension"
-      ? `This is your third cancellation in 90 days, so you cannot receive new bookings for ${suspensionDays} days. Contact support if you believe this is wrong — every cancellation is reviewed.`
+      ? "owner_strike_suspension"
       : outcome === "final_warning"
-        ? "This is your second cancellation in 90 days. A third within the same period will temporarily stop you receiving new bookings."
-        : "Cancelling a confirmed booking affects the renter's plans. Repeated cancellations within 90 days can stop you receiving new bookings.";
+        ? "owner_strike_final_warning"
+        : "owner_strike_warning";
 
   await notificationService.send({
     userId,
     type: "owner_strike",
-    title: outcome === "suspension" ? "Your listings are temporarily suspended" : "Cancellation recorded",
-    body,
+    i18n: { key, params: { suspensionDays } },
     data: { strikeNumber: String(strikeNumber), screen: "my_listings" },
   });
 }
@@ -157,8 +161,7 @@ export async function notifyBookingCancelledByAdmin(
       notificationService.send({
         userId,
         type: "booking_cancelled",
-        title: "Booking Cancelled by Support",
-        body: `The booking for "${itemTitle}" was cancelled by Atussa support: ${reason}`,
+        i18n: { key: "booking_cancelled_by_admin", params: { itemTitle, reason } },
         data: { bookingId, screen: "booking_detail" },
       })
     )
@@ -174,13 +177,18 @@ export async function notifyBookingCompleted(
   await notificationService.send({
     userId: renterId,
     type: "booking_completed",
-    title: "Rental Completed",
-    body: `Your rental of "${itemTitle}" is complete. Leave a review!`,
+    i18n: { key: "booking_completed", params: { itemTitle } },
     data: { bookingId, screen: "review" },
   });
 }
 
-// Called after a review is submitted
+/**
+ * Called after a review is submitted.
+ *
+ * The star count picks a plural form, and French and English disagree about which — see `plural()`.
+ * The language is the recipient's, so the form has to be chosen against it rather than against the
+ * server's default.
+ */
 export async function notifyReviewReceived(
   revieweeId: string,
   reviewerName: string,
@@ -189,8 +197,11 @@ export async function notifyReviewReceived(
   await notificationService.send({
     userId: revieweeId,
     type: "review_received",
-    title: "New Review",
-    body: `${reviewerName} gave you a ${rating}-star review`,
+    i18n: {
+      key: "review_received_other",
+      params: { reviewerName, rating },
+      pluralOn: { count: rating, one: "review_received_one", other: "review_received_other" },
+    },
     data: { screen: "profile" },
   });
 }
@@ -204,10 +215,26 @@ export async function notifyMessageReceived(
   await notificationService.send({
     userId: recipientId,
     type: "message_received",
-    title: "New Message",
-    body: `${senderName} sent you a message`,
+    i18n: { key: "message_received", params: { senderName } },
     data: { conversationId, screen: "chat" },
   });
+}
+
+/**
+ * The four shapes a cancellation settlement takes.
+ *
+ * Amounts stay in **integer cents** right up to the send, where the recipient's language is known.
+ * The previous version of this built an English sentence inside `cancellation.service.ts`, which is
+ * why that service had its own `dollars()` helper hardcoding `$12.34`.
+ */
+export interface SettlementMessage {
+  key:
+    | "cancellation_settlement_unpaid"
+    | "cancellation_settlement_full"
+    | "cancellation_settlement_partial"
+    | "cancellation_settlement_none";
+  params?: Record<string, string | number>;
+  money?: Record<string, number>;
 }
 
 /**
@@ -221,14 +248,17 @@ export async function notifyCancellationSettlement(
   ownerId: string,
   itemTitle: string,
   bookingId: string,
-  body: string
+  settlement: SettlementMessage
 ): Promise<void> {
   if (!ownerId) return;
   await notificationService.send({
     userId: ownerId,
     type: "booking_cancelled_refund",
-    title: `Cancelled: ${itemTitle}`,
-    body,
+    i18n: {
+      key: settlement.key,
+      params: { ...(settlement.params ?? {}), itemTitle },
+      money: settlement.money,
+    },
     data: { bookingId, screen: "booking_detail" },
   });
 }
@@ -253,8 +283,7 @@ export async function notifyReturnPhotoReminder(
   await notificationService.send({
     userId: renterId,
     type: "return_photo_reminder",
-    title: "Time to photograph the item",
-    body: `You are due to return "${itemTitle}" soon. Take a few photos of it first — they are what settles any disagreement about its condition.`,
+    i18n: { key: "return_photo_reminder", params: { itemTitle } },
     data: { bookingId, screen: "booking_detail" },
   });
 }
@@ -263,7 +292,9 @@ export async function notifyReturnPhotoReminder(
  * Tells the owner a refund is waiting on their decision.
  *
  * The amount is in the body on purpose: this is a request to give money back, and a notification
- * that does not say how much is one the owner has to open the app to understand.
+ * that does not say how much is one the owner has to open the app to understand. It arrives as
+ * **cents**, not as a label, so that a French owner reads `120,00 $` and an English one `$120.00`
+ * from the same call.
  */
 export async function notifyRefundRequested(
   ownerId: string,
@@ -271,14 +302,17 @@ export async function notifyRefundRequested(
   itemTitle: string,
   bookingId: string,
   requestId: string,
-  amountLabel: string
+  amountCents: number
 ): Promise<void> {
   if (!ownerId) return;
   await notificationService.send({
     userId: ownerId,
     type: "refund_requested",
-    title: "Refund requested",
-    body: `${renterName} is asking for ${amountLabel} back on "${itemTitle}". You can approve part of it, all of it, or decline.`,
+    i18n: {
+      key: "refund_requested",
+      params: { renterName, itemTitle },
+      money: { amount: amountCents },
+    },
     data: { bookingId, requestId, screen: "booking_detail" },
   });
 }
@@ -289,17 +323,18 @@ export async function notifyRefundApproved(
   itemTitle: string,
   bookingId: string,
   requestId: string,
-  amountLabel: string,
+  amountCents: number,
   partial: boolean
 ): Promise<void> {
   if (!renterId) return;
   await notificationService.send({
     userId: renterId,
     type: "refund_approved",
-    title: "Refund approved",
-    body: partial
-      ? `The owner approved ${amountLabel} of your refund request for "${itemTitle}". It will appear on your original payment method.`
-      : `The owner approved your ${amountLabel} refund for "${itemTitle}". It will appear on your original payment method.`,
+    i18n: {
+      key: partial ? "refund_approved_partial" : "refund_approved_full",
+      params: { itemTitle },
+      money: { amount: amountCents },
+    },
     data: { bookingId, requestId, screen: "booking_detail" },
   });
 }
@@ -322,10 +357,10 @@ export async function notifyRefundDeclined(
   await notificationService.send({
     userId: renterId,
     type: "refund_declined",
-    title: "Refund declined",
-    body: note
-      ? `The owner declined your refund request for "${itemTitle}": ${note}`
-      : `The owner declined your refund request for "${itemTitle}".`,
+    i18n: {
+      key: note ? "refund_declined_with_note" : "refund_declined",
+      params: note ? { itemTitle, note } : { itemTitle },
+    },
     data: { bookingId, requestId, screen: "booking_detail" },
   });
 }

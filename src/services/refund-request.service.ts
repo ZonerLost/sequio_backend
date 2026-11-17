@@ -38,6 +38,11 @@ import {
  * Recording the return starts the inspection clock; this is the only thing that moves money.
  */
 
+/**
+ * Only for the `AppError` below, which is an API error string the app renders from its own
+ * catalogue. Notification amounts go out as cents and are formatted in the reader's language —
+ * see `src/i18n`.
+ */
 const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 const centsOf = (value: unknown): number => Math.round(Number(value ?? 0) * 100);
 
@@ -208,7 +213,7 @@ export class RefundRequestService {
         (item as { title?: string } | null)?.title ?? "your item",
         String(booking._id),
         String(request._id),
-        dollars(input.requestedCents)
+        input.requestedCents
       ).catch(() => {});
     }
 
@@ -326,7 +331,7 @@ export class RefundRequestService {
       itemTitle,
       String(booking._id),
       String(request._id),
-      dollars(approvedCents),
+      approvedCents,
       approvedCents < request.requestedCents
     ).catch(() => {});
 

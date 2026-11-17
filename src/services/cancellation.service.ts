@@ -9,6 +9,7 @@ import { logger } from "../config/logger";
 import { createRefund, stripeConfigured } from "../helpers/stripe.helper";
 import { recordMoneyEvent } from "../helpers/money-event.helper";
 import { OwnerPayoutService } from "./owner-payout.service";
+import type { SettlementMessage } from "../helpers/notification.triggers";
 import {
   CancellationQuote,
   cancellationConditions,
@@ -30,7 +31,6 @@ import {
  */
 
 /** A dollar label for a notification body. Never used for arithmetic. */
-const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
 export interface CancellationSettlement {
   /** The whole decision, so a caller can notify and open the balance request without recomputing. */
@@ -319,23 +319,39 @@ export class CancellationService {
   }
 
   /** The sentence an owner is told about a cancellation, built from the settled numbers. */
-  settlementMessage(quote: CancellationQuote, settlement: CancellationSettlement): string {
-    if (quote.paidCents <= 0) return "The booking was not paid for, so no money changes hands.";
+  /**
+   * What to tell the owner, as a catalogue key and its raw figures.
+   *
+   * **It deliberately builds no sentence.** It used to, in English, with a local `dollars()` that
+   * wrote `$12.34` — which is the wrong currency format for half this platform's users and
+   * untranslatable once concatenated. The amounts stay in cents until `notificationService.send()`
+   * knows who is reading; see `src/i18n/notifications.ts`.
+   */
+  settlementMessage(
+    quote: CancellationQuote,
+    settlement: CancellationSettlement
+  ): SettlementMessage {
+    if (quote.paidCents <= 0) return { key: "cancellation_settlement_unpaid" };
     if (settlement.tier === "full") {
-      return `It was cancelled more than 48 hours before the start, so the renter is refunded in full (${dollars(
-        quote.paidCents
-      )}) and you keep nothing.`;
+      return {
+        key: "cancellation_settlement_full",
+        money: { paid: quote.paidCents },
+      };
     }
     if (settlement.tier === "partial") {
-      return (
-        `It was cancelled ${Math.round(quote.hoursUntilStart)} hours before the start, so half the rental ` +
-        `(${dollars(quote.refund.totalCents)}) is refunded automatically and you keep ` +
-        `${dollars(quote.retained.ownerCents)}. You can choose to approve the remaining ` +
-        `${dollars(quote.ownerApprovableCents)} if you want to.`
-      );
+      return {
+        key: "cancellation_settlement_partial",
+        params: { hours: Math.round(quote.hoursUntilStart) },
+        money: {
+          refund: quote.refund.totalCents,
+          retained: quote.retained.ownerCents,
+          approvable: quote.ownerApprovableCents,
+        },
+      };
     }
-    return `It was cancelled less than 24 hours before the start, so no refund is due and you keep ${dollars(
-      quote.retained.ownerCents
-    )}.`;
+    return {
+      key: "cancellation_settlement_none",
+      money: { retained: quote.retained.ownerCents },
+    };
   }
 }

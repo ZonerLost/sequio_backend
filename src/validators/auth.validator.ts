@@ -1,4 +1,5 @@
 import Joi from "joi";
+import { languageSchemaWithDefault } from "./language.validator";
 import { dateOfBirthSchema, dateOfBirthRequiredAtSignup } from "./compliance.validator";
 
 export const registerSchema = Joi.object({
@@ -22,7 +23,7 @@ export const registerSchema = Joi.object({
   lastName: Joi.string().min(2).max(50).required().messages({
     "any.required": "Last name is required",
   }),
-  language: Joi.string().default("en"),
+  language: languageSchemaWithDefault,
   /**
    * Required only when `AGE_VERIFICATION` says so, which it does not by default.
    *
@@ -63,7 +64,7 @@ export const resetPasswordSchema = Joi.object({
 
 export const googleAuthSchema = Joi.object({
   idToken: Joi.string().required(),
-  language: Joi.string().default("en"),
+  language: languageSchemaWithDefault,
 });
 
 export const refreshTokenSchema = Joi.object({

@@ -1,3 +1,14 @@
+/**
+ * The languages this platform actually ships, and the single list everything derives from.
+ *
+ * `as const` on purpose: `src/i18n` takes its `Language` union straight from here, so adding a
+ * third language makes `tsc` name every catalogue entry that lacks it rather than letting it ship
+ * half-translated. **Do not add one until it is really translated** — `GET /languages` used to
+ * advertise fifteen while the server could produce two, which is a promise the app then displays
+ * in a settings screen.
+ */
+export const SUPPORTED_LANGUAGES = ["en", "fr"] as const;
+
 export const CONSTANTS = {
   BCRYPT_ROUNDS: 12,
   OTP_LENGTH: 6,
@@ -6,7 +17,7 @@ export const CONSTANTS = {
   MAX_ITEM_PHOTOS: 5,
   DEFAULT_PAGE_SIZE: 10,
   MAX_PAGE_SIZE: 50,
-  SUPPORTED_LANGUAGES: ["en", "fr"],
+  SUPPORTED_LANGUAGES,
   DEFAULT_LANGUAGE: "en",
 };
 

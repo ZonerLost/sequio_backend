@@ -9,19 +9,40 @@ import {
 import { AppError } from "../middleware/error.middleware";
 import { HTTP_STATUS } from "../config/constants";
 import mongoose from "mongoose";
+import { DEFAULT_LANGUAGE, type Language } from "../i18n";
 
 const ecoRepo = new EcoRepository();
 
+/**
+ * The four badge tiers, in both languages.
+ *
+ * The French is the client's own, from section 13 of their localization document. Their note there
+ * is worth keeping in view: badge names should be localized **unless** they become officially
+ * approved programme names, in which case these revert to being proper nouns and stop being
+ * translated. `id` is what anything should key off — never the label (the catalogue's rule about
+ * never using a translated string as an identifier applies here too).
+ */
 const BADGES = [
-  { id: "eco_starter", label: "Eco Starter", minCO2: 0 },
-  { id: "green_achiever", label: "Green Achiever", minCO2: 50 },
-  { id: "planet_hero", label: "Planet Hero", minCO2: 200 },
-  { id: "impact_legend", label: "Impact Legend", minCO2: 500 },
-];
+  { id: "eco_starter", label: { en: "Eco Starter", fr: "Éco-débutant" }, minCO2: 0 },
+  { id: "green_achiever", label: { en: "Green Achiever", fr: "Éco-engagé" }, minCO2: 50 },
+  { id: "planet_hero", label: { en: "Planet Hero", fr: "Héros de la planète" }, minCO2: 200 },
+  { id: "impact_legend", label: { en: "Impact Legend", fr: "Légende de l'impact" }, minCO2: 500 },
+] as const;
+
+/** The response shape is unchanged — `label` is still one string, now in the reader's language. */
+const badgeFor = (tier: (typeof BADGES)[number], lang: Language) => ({
+  id: tier.id,
+  label: tier.label[lang],
+  minCO2: tier.minCO2,
+});
 
 function getBadge(totalCO2: number) {
   return [...BADGES].reverse().find((b) => totalCO2 >= b.minCO2) ?? BADGES[0];
 }
+
+/** "12 km by car" / "12 km en voiture" — the client's wording for the dashboard, section 13. */
+const equivalenceLabel = (km: number, lang: Language): string =>
+  lang === "fr" ? `${km} km en voiture` : `${km} km by car`;
 
 export class EcoService {
   // itemId passed explicitly to avoid populated object issue
@@ -52,7 +73,11 @@ export class EcoService {
     });
   }
 
-  async getMyImpact(userId: string, period?: "month" | "year") {
+  async getMyImpact(
+    userId: string,
+    period?: "month" | "year",
+    lang: Language = DEFAULT_LANGUAGE
+  ) {
     const [lifetime, periodStats] = await Promise.all([
       ecoRepo.getUserImpact(userId),
       period ? ecoRepo.getUserImpact(userId, period) : null,
@@ -64,19 +89,19 @@ export class EcoService {
     return {
       lifetime: {
         ...lifetime,
-        equivalence: `${lifetime.totalKm} km by car`,
+        equivalence: equivalenceLabel(lifetime.totalKm, lang),
       },
       ...(periodStats && {
         period: {
           type: period,
           ...periodStats,
-          equivalence: `${periodStats.totalKm} km by car`,
+          equivalence: equivalenceLabel(periodStats.totalKm, lang),
         },
       }),
-      badge,
+      badge: badgeFor(badge, lang),
       nextBadge: nextBadge
         ? {
-            ...nextBadge,
+            ...badgeFor(nextBadge, lang),
             co2Remaining: parseFloat(
               (nextBadge.minCO2 - lifetime.totalCO2).toFixed(2)
             ),

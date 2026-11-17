@@ -7,6 +7,11 @@ import { HTTP_STATUS } from "../config/constants";
 import { emitConversationUpdate } from "../socket";
 import { PlatformSettingsModel } from "../models/platform-settings.model";
 import { logger } from "../config/logger";
+import { DEFAULT_LANGUAGE, formatMoney, plural, resolveLanguage, type Language } from "../i18n";
+import {
+  renderNotification,
+  type NotificationMessageKey,
+} from "../i18n/notifications";
 
 const notificationRepo = new NotificationRepository();
 
@@ -44,13 +49,52 @@ const loadSettings = async (): Promise<{ enabled: boolean; muted: Set<string> }>
   return settingsCache;
 };
 
+/**
+ * The recipient's own language, and their push token, in one read.
+ *
+ * Both are needed on every send and both live on the same document, so this is one query rather
+ * than two. A user who cannot be loaded gets English: a notification in the wrong language is a
+ * complaint, a notification that never arrives is a missed booking.
+ */
+const recipientOf = async (
+  userId: string
+): Promise<{ language: Language; fcmToken?: string | null }> => {
+  try {
+    const user = await UserModel.findById(userId).select("language fcmToken").lean();
+    return {
+      language: resolveLanguage((user as { language?: unknown } | null)?.language),
+      fcmToken: (user as { fcmToken?: string | null } | null)?.fcmToken ?? null,
+    };
+  } catch {
+    return { language: DEFAULT_LANGUAGE, fcmToken: null };
+  }
+};
+
 export class NotificationService {
   // Core method — used internally by other services
   async send(data: {
     userId: string;
     type: NotificationType;
-    title: string;
-    body: string;
+    /**
+     * The catalogue key. Preferred over `title`/`body`: it is what makes the notification arrive in
+     * the recipient's language, and what lets the app re-render it if the reader switches language
+     * later. `title`/`body` remain for anything not yet in the catalogue.
+     *
+     * `money` and `pluralOn` exist because **only this function knows who is reading**. A caller
+     * that formatted `$120.00` or chose "étoiles" itself would have decided a language before the
+     * recipient was ever looked up — and would get it wrong for every user who is not the default.
+     * So amounts arrive as integer cents and plurals as a count, and both are resolved here.
+     */
+    i18n?: {
+      key: NotificationMessageKey;
+      params?: Record<string, string | number>;
+      /** Parameter name → integer cents, formatted into the recipient's locale. */
+      money?: Record<string, number>;
+      /** Picks between two keys on a count, by the recipient's own plural rule. */
+      pluralOn?: { count: number; one: NotificationMessageKey; other: NotificationMessageKey };
+    };
+    title?: string;
+    body?: string;
     data?: Record<string, string>;
   }): Promise<void> {
     // An administrator can mute a notification type, or all of them, from the admin panel. Muting
@@ -59,7 +103,52 @@ export class NotificationService {
     const settings = await loadSettings();
     if (!settings.enabled || settings.muted.has(data.type)) return;
 
-    const notification = await notificationRepo.create(data);
+    const recipient = await recipientOf(data.userId);
+
+    // Rendered here and stored rendered, because a push notification is drawn by the operating
+    // system from `title`/`body` — there is no client code between us and the lock screen to
+    // translate anything. The key and its parameters ride along in `data` so the app *can*
+    // re-render a stored notification, which is the only way a language change reaches the rows
+    // written before it.
+    const messageKey = data.i18n
+      ? data.i18n.pluralOn
+        ? plural(data.i18n.pluralOn.count, recipient.language) === "one"
+          ? data.i18n.pluralOn.one
+          : data.i18n.pluralOn.other
+        : data.i18n.key
+      : null;
+
+    const renderParams: Record<string, string | number> = { ...(data.i18n?.params ?? {}) };
+    for (const [name, cents] of Object.entries(data.i18n?.money ?? {})) {
+      renderParams[name] = formatMoney(cents, recipient.language);
+    }
+
+    const rendered =
+      data.i18n && messageKey
+        ? renderNotification(messageKey, recipient.language, renderParams)
+        : { title: data.title ?? "", body: data.body ?? "" };
+
+    const payload = {
+      userId: data.userId,
+      type: data.type,
+      title: rendered.title,
+      body: rendered.body,
+      data: data.i18n
+        ? {
+            ...(data.data ?? {}),
+            // The key actually rendered, after any plural choice — so an app re-rendering this row
+            // reproduces the same sentence rather than guessing the form again.
+            i18nKey: messageKey ?? data.i18n.key,
+            i18nLang: recipient.language,
+            // One JSON string rather than a key each: `data` is a Mongo `Map` of strings, and a
+            // parameter called `bookingId` would otherwise overwrite the real `bookingId` the app
+            // navigates with. Amounts are the formatted ones, so the app needs no currency rules.
+            i18nParams: JSON.stringify(renderParams),
+          }
+        : data.data,
+    };
+
+    const notification = await notificationRepo.create(payload);
 
     // Emit real-time notification via Socket.io
     emitConversationUpdate(data.userId, {
@@ -69,8 +158,12 @@ export class NotificationService {
 
     // TODO: Send FCM push notification
     // FCM integration pending — store token is ready via /users/fcm-token
-    // Will be implemented when FCM credentials are provided by client
-    this.sendFCMPush(data.userId, data.title, data.body, data.data).catch(() => {});
+    // Will be implemented when FCM credentials are provided by client.
+    // It is sent the *rendered* text, not the English: the operating system draws a push itself,
+    // so this is the one place where translating client-side is not an option.
+    this.sendFCMPush(data.userId, rendered.title, rendered.body, payload.data, recipient.fcmToken).catch(
+      () => {}
+    );
   }
 
   // Placeholder — implement when FCM server key is available
@@ -78,10 +171,18 @@ export class NotificationService {
     userId: string,
     title: string,
     body: string,
-    data?: Record<string, string>
+    data?: Record<string, string>,
+    // Passed in from the one read `send` already does. Looking the user up again here would be a
+    // second query per notification for a field we are holding.
+    knownToken?: string | null
   ): Promise<void> {
-    const user = await UserModel.findById(userId).select("fcmToken");
-    if (!user || !(user as any).fcmToken) return;
+    const token =
+      knownToken !== undefined
+        ? knownToken
+        : ((await UserModel.findById(userId).select("fcmToken").lean()) as {
+            fcmToken?: string | null;
+          } | null)?.fcmToken ?? null;
+    if (!token) return;
     // TODO: implement FCM push using firebase-admin
     // firebase.messaging().send({ token: user.fcmToken, notification: { title, body }, data })
   }

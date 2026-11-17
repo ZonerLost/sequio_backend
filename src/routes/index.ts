@@ -24,26 +24,26 @@ router.get("/health", (_, res) => {
   });
 });
 
+/**
+ * The languages a user may actually choose.
+ *
+ * **This used to list fifteen** — Arabic, Hindi, Urdu, Japanese and the rest — none of which has a
+ * single translated string anywhere in this platform, while `User.language` is typed `"en" | "fr"`
+ * and the validator accepted any string at all. A settings screen built from that list offers a
+ * choice the server cannot honour, and the user who picks Japanese gets English with no
+ * explanation.
+ *
+ * The client's own localization document (section 23) shows a four-language picker — English,
+ * French, Spanish, Portuguese. Only French was supplied, so only French exists. Adding a language
+ * here is a promise: make the catalogue in `src/i18n` complete first and `tsc` will agree with you.
+ */
 router.get("/languages", (_, res) => {
   res.json({
     success: true,
     message: "Supported languages retrieved",
     data: [
-      { code: "en", label: "English",    nativeLabel: "English" },
-      { code: "fr", label: "French",     nativeLabel: "Français" },
-      { code: "es", label: "Spanish",    nativeLabel: "Español" },
-      { code: "ar", label: "Arabic",     nativeLabel: "العربية" },
-      { code: "zh", label: "Chinese",    nativeLabel: "中文" },
-      { code: "hi", label: "Hindi",      nativeLabel: "हिन्दी" },
-      { code: "pt", label: "Portuguese", nativeLabel: "Português" },
-      { code: "de", label: "German",     nativeLabel: "Deutsch" },
-      { code: "it", label: "Italian",    nativeLabel: "Italiano" },
-      { code: "ur", label: "Urdu",       nativeLabel: "اردو" },
-      { code: "pa", label: "Punjabi",    nativeLabel: "ਪੰਜਾਬੀ" },
-      { code: "tr", label: "Turkish",    nativeLabel: "Türkçe" },
-      { code: "ko", label: "Korean",     nativeLabel: "한국어" },
-      { code: "ja", label: "Japanese",   nativeLabel: "日本語" },
-      { code: "ru", label: "Russian",    nativeLabel: "Русский" },
+      { code: "en", label: "English", nativeLabel: "English" },
+      { code: "fr", label: "French", nativeLabel: "Français" },
     ],
   });
 });
