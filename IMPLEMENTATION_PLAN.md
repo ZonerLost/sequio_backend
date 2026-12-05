@@ -1,364 +1,271 @@
-# Implementation plan — November 2026 requirements
+# Implementation plan — the November 23–24 brief
 
-Plan for delivering the client's November 2026 documents. Written 2026-11-09 against commit
-`eb04ad7`. Read `CLIENT_DOCS_REVIEW.md` first — this plan assumes its findings.
+Written 2026-12-05 against `bad0229`, for *Atussa — Developer brief: policy changes of Nov 23–24,
+2026*. It supersedes the November 9 plan, which covered the earlier specification; the phases that
+plan delivered are marked **built** below rather than deleted, because what is already done is half
+of what a plan is for.
 
-This also answers what the client asked for in §11: what already exists, what has to change, the
-technical limitations, and a recommended sequence.
+Read `CLIENT_DOCS_REVIEW.md` and `FRENCH_LOCALIZATION.md` alongside it.
 
 ---
 
-## The shape of the problem
+## The one decision that gates everything
 
-Three blockers gate **different** parts of the work, which is the key to sequencing this. Almost
-nothing has to wait for all three.
+**Section 0 of the brief contradicts itself.** It asks for *destination charges* and, four rows
+later, for the owner to be paid *at the planned end of the rental*. A destination charge moves the
+owner's share at capture. It cannot pay at the end.
 
-| Blocker | Gates | Does **not** gate |
+| | Owner paid | Refund mechanics | Status here |
+|---|---|---|---|
+| **Destination charges** (`destination`, live) | at capture | `reverse_transfer`, `refund_application_fee` | running in production |
+| **Separate charges and transfers** (`platform`, built) | at the end of the rental, by `release-owner-payouts` | explicit `reverseTransfer`, which can fail | built, switched off |
+
+Everything in sections 2, 3 and 4 — the deposit, late fees taken from it, claims decided after the
+return — assumes the money is still Atussa's at the end of the rental. **Recommend `platform`.**
+Until they answer, phases B, C, D and E cannot start, which is why phases F and G are sequenced to
+run first and need no answer from anybody.
+
+---
+
+## What is already built
+
+Marked here so the estimate below is only for what is left.
+
+| | Section of the brief | State |
 |---|---|---|
-| Tax base unconfirmed | Going live with new prices | Building the pricing engine |
-| Deposit hold duration / timing | The deposit and claims flow | Everything else |
-| No French copy | Launch of user-facing text | Schema, logic, engine work |
-
-And one piece of infrastructure gates almost everything: **there is no scheduler anywhere in this
-backend**, and at least six new behaviours need one.
-
-So: build the scheduler first, build the pricing engine behind a switch while the tax base is being
-confirmed, and run the catalog as a parallel track that touches none of it.
-
----
-
-## Phase 0 — Unblock (no code, start today)
-
-Runs alongside Phase 1. Nothing here is ours to decide.
-
-1. **Get the Revenu Québec tax base in writing.** Their words, not ours: confirm before production.
-2. **Confirm Stripe's hold mechanics in writing and answer §11** — authorization validity, extended
-   authorization eligibility and any merchant-category restriction, partial capture, expiry
-   behaviour, and whether manual capture is usable with Connect destination charges.
-3. **Put the deposit timing decision back to them** with the Stripe answer in hand. This is the one
-   question that decides whether the deposit works at all for long or far-future rentals:
-   authorize at booking, or at handover, and what happens when a rental outlasts a hold.
-4. **Request the French copy** for every user-facing string, and the eleven specification gaps.
-5. **Confirm claims vs. the existing Disputes module** — one system or two.
-
-**Also unrelated but still outstanding:** the Stripe platform profile's negative-balance liability
-choice, and getting one owner through onboarding so a real payout can be proven. The payout change in
-Phase 2 cannot be verified end-to-end until an owner reaches `active` with the `transfers` capability.
+| Scheduler with Mongo leases, 4 jobs | infrastructure for §0, §2, §3 | **live** |
+| Booking lifecycle, all 9 statuses reachable | §3, §4 | **live** |
+| `handover.at` / `returned.at`, backdating, contesting | §4.4 | **live** |
+| Cancellation tiers, settlement, refunds | §1.2 | **live**, arithmetic changes — see A3 |
+| Refund requests, both sides, admin read-only | §4.2 | **live** |
+| Owner cancellation, 7 reasons, three strikes, 30-day suspension | §7.1, §7.2 | **live**, two additions — see F4 |
+| Money ledger, append-only | audit | **live** |
+| Catalogue: 12 / 88 / 31, classifier, admin dictionary, French names | — | **live** |
+| Private media: signed URLs for condition photos and evidence | §4.4 | **live** |
+| Notifications in the recipient's language, fr-CA formats | §6.5 | **live** |
+| 18+ gate behind a switch, owner tax registration | §6.1 | **live**, Quebec residency is new |
+| Reviews only on a completed booking | §7.7 | **live** |
+| Price frozen on the booking at creation | §5.3 | **live** |
+| Pricing model 2026-11 + `renter_total` tax base | §1.1 | **built, switched off** — see A2 |
+| Platform charge model, payout at end of rental | §0 | **built, switched off** — see A1 |
 
 ---
 
-## Phase 1 — Foundations
+## Phase A — Switches and arithmetic (1½ weeks)
 
-**Blocked by: nothing. This is the critical path — start here.**
+Nothing new is built here. This is turning on what exists and correcting what the brief changed.
 
-### 1a. The scheduler
+### A1. Charge model — **1 day, blocked on their answer**
+Set `STRIPE_CHARGE_MODEL=platform`. Verify against the live Stripe account that a transfer carries
+`source_transaction`, because without it every payout fails the moment the platform balance is
+short. `paid_out` becomes a reachable `paymentStatus` — the app and the admin panel must be told
+before the switch, not after.
 
-Six things need it: the owner payout at rental end, the 24-hour deposit auto-release, the 12h/22h/24h
-inspection reminders, the 30-minutes-before-return photo reminder, unpaid-booking expiry, and rental
-auto-completion.
+### A2. Pricing — **2 days, blocked on their go-ahead**
+Set `PRICING_MODEL=2026-11` and `PRICING_TAX_BASE=renter_total`. Their §1.1 example already matches
+our output to the cent ($132.22 / $85.00 / $30.00 / $17.22, invariant holding), so this is a switch
+and a regression run, not a build. **Every day it waits costs about $11 per rental-day.**
 
-**Constraint: no new npm dependency can ship.** A `package.json` change cannot go through the
-crane-append deploy; it needs a real image build and this machine has no Docker. That rules out
-`node-cron`, `agenda` and `bullmq` unless we change how we deploy.
+One thing their table leaves open: it says the owner gets "85 $ only" when not registered for
+taxes. It does not say whether the renter still pays $132.22 in that case and Atussa remits the
+whole $17.22, or whether the renter pays less. Our implementation assumes the former. Confirm.
 
-**Recommended: an in-process interval with a MongoDB lease.** Each job tries to claim a lease
-document (`findOneAndUpdate` with an expiry) before running, so only one instance ever executes a
-tick. No dependency, no new infrastructure, and it stays correct if App Runner ever scales past one
-instance — which today's realtime code already quietly assumes it will not.
-
-The alternative, if we would rather not run timers in the API process, is an EventBridge schedule
-calling a protected internal endpoint. Also dependency-free, but it adds infrastructure to maintain.
-
-Either way the jobs must be **idempotent** and must record what they did — these ticks move money.
-
-### 1b. The state machines — **built**
-
-**Completed 2026-11-11.** All nine booking statuses are now reachable: `advance-booking-states`
-writes `ready_for_handover` and `awaiting_return`, which the enum declared and nothing produced.
-Section 9's 30-minute return photo reminder ships with it. The remaining reminders (12h/22h/24h) and
-the deposit release count against the claim window and wait on Phase 3.
-
-Today: 6 booking statuses, 4 payment statuses, no deposit concept. Required: 8 booking states, 7
-payment states, 9 deposit states, tracked **independently** of each other.
-
-- Deposit state is new and self-contained.
-- Payment state extends the existing field.
-- Booking state is the risky one. `pending → accepted` becomes `Pending → Confirmed`, and new states
-  (`Ready for handover`, `Awaiting return`, `Returned awaiting inspection`) sit between `Confirmed`
-  and `Completed`. **Existing bookings must be read as-is**, the same rule we applied when
-  `paymentStatus` was added — a missing value is not the default value. That trap is now DO-NOT #13.
-
-### 1c. Handover and return timestamps
-
-Everything downstream hangs off "actual return time": the 24-hour claim window, the deposit release,
-the payout. Nothing records it today and the spec does not say who presses what.
-
-Build it, but get the flow signed off rather than inventing it: who confirms handover, who confirms
-return, what happens when the two disagree (the spec requires a resolution process), and what the
-fallback is when neither party confirms anything.
-
-### 1d. A money audit trail
-
-The spec requires price, markup, commission, taxes, hold, refunds and payout to be "separately
-traceable internally". Today the breakdown is stored on the booking but there is no event log. Every
-charge, refund, transfer, hold, capture and release needs a row saying what moved, when, why, and on
-whose authority. Build it now, before the things that write to it.
+### A3. Refunds now pro-rate Atussa's own commission — **2–3 days**
+§1.2 is a real change. Today the 24–48h tier retains the full Atussa cut; their worked example
+keeps only half of it (renter back $57.50, owner keeps $42.50, **Atussa keeps $15**). The rule is
+now one line — *the same percentage of every part* — which is simpler than what we have, but it
+touches `cancellation.helper.ts`, the settlement figures the payout job reads, and the 211-check
+cancellation suite.
 
 ---
 
-## Phase 2 — Pricing and payouts
+## Phase B — When the renter is charged (2 weeks)
 
-**Blocked by: Phase 1. Tax base confirmation blocks *shipping*, not *building*.**
+§0. Replaces "charge at booking" with three windows, and is the first thing that needs new
+scheduler work.
 
-### 2a. Rewrite the pricing engine
+| Booking made | What happens |
+|---|---|
+| under 48h before the start | charge immediately |
+| 48h to 7 days | authorize at booking, capture 48h before the start |
+| more than 7 days | save the card, charge 48h before the start |
 
-`pricing.helper.ts` stays the only place a price is computed. The 15% / 15% structure is unambiguous
-and can be built now:
-
-```
-owner base $100  →  owner receives $85  (15% commission)
-                 →  renter pays   $115  (15% markup)
-                 →  Atussa gross   $30
-```
-
-**Build the tax base as a strategy, not a constant.** We know two things: the base is changing from
-"fees only" to "total taxable transaction amount", and allocation depends on whether the owner is
-GST/QST registered. Both mean the tax step has to be swappable anyway. Doing that lets the rewrite
-proceed now and flip when the written confirmation arrives, instead of waiting and then rebuilding.
-
-Keep every existing guarantee: integer-cent arithmetic, the full breakdown stored on the booking and
-never recomputed, and bookings priced under an older model read exactly as they were agreed. There
-are now **three** pricing eras — pre-September, the 3%/$3.99 model, and this one.
-
-### 2b. Renter-facing display
-
-The renter sees one number plus the legally required tax line. No base price, no markup, no
-commission, no itemized fee, no explainer. The owner sees "You earn $85/day", calculated live as they
-type.
-
-The breakdown stays in the database and stays visible to owners and admins — only the renter-facing
-response changes. `ATUSSA_FEE_EXPLAINER` is retired.
-
-**This needs a coordinated app release.** The backend cannot hide a line the app renders from its own
-copy, and the app cannot show a number the backend no longer sends. Plan them together.
-
-### 2c. Switch from destination charges to separate charges and transfers
-
-This is the architectural change that makes the rest possible, and it is worth stating plainly.
-
-Today the rental is a **destination charge**: the owner's share transfers the instant the renter pays.
-The new requirement is that the owner is paid when the rental period ends. A destination charge
-cannot be delayed — the transfer happens at capture.
-
-So: charge the renter to the **platform** balance, then create a **transfer** to the owner when the
-scheduler fires at the end of the rental period. This also makes every refund scenario clean, because
-until that transfer runs, no money has left Atussa and nothing has to be clawed back from an owner who
-may already have withdrawn it.
-
-Three things to keep from the current implementation: the per-attempt idempotency key, the refusal to
-create a second intent when one is already `succeeded` or `processing`, and the refusal to price a
-booking that has no stored owner payout.
-
-### 2d. Cancellation and refunds — **built**
-
-| Window | Renter gets | Notes |
-|---|---|---|
-| > 48h before start | 100% including the 15% and refundable taxes | release the deposit hold |
-| 24–48h | 50% of base automatically; owner may approve the other 50% | the 15% is non-refundable |
-| < 24h | nothing | release the hold, allocate retained price 85/15 |
-
-Apply the 50% immediately without waiting for the owner, then notify them with the two options. Show
-the cancellation conditions **before** booking and the refundable amount **before** cancelling.
-Calculate in the **listing's local time zone** — a field that does not exist yet and which we can
-derive from the coordinates we now store.
-
-Partial refunds are a small piece of work: Stripe supports them and the price calculator already
-handles any number of days; nothing calls either today.
-
-**Built 2026-11-10.** The listing time zone is derived from the coordinates rather than asked for —
-`timezone.helper.ts`, with `item.location.timeZone` as an override — and the windows are measured
-against a start instant reconstructed from the stored calendar date and the pickup time, because
-`startDate` is 00:00 UTC on 18 of 22 bookings. Three points their specification leaves open had to
-be decided to compute anything, each isolated to one place: tax on a partial refund follows the
-proportion of the taxable base refunded, delivery is refunded in full whenever any rental is, and
-"50% of base" means 50% of the discounted `rentalAmount`. See the Cancelling section of
-`CLAUDE.md`. Still open with the client: whether those three readings are what they intended.
-
-### 2e. Early-return refund requests — **built**
-
-Renter requests an amount, owner approves or declines. No automatic refund. Needs commission and tax
-adjustment, notifications and an audit trail — and an answer on what happens when the owner declines.
-
-**Built 2026-11-10**, sharing one model with the "other 50%" an owner may approve after a 24–48h
-cancellation: both are a refund nobody is entitled to that somebody has to agree to. **A decline is
-final**, because no escalation path is specified and inventing one would be inventing policy; the
-request stays visible at `GET /admin/refund-requests` and an administrator can still refund by hand
-through the endpoint that already exists. That is the answer to gap 6 unless the client supplies a
-different one.
+- **A saved card is a `SetupIntent`**, not an authorization — a hold taken a month ahead is dead
+  long before the rental. New payment state, new failure mode.
+- **A capture job** at −48h, idempotent on the state it changes, like every other job.
+- **Failure handling is the half that will be missed**: tell the renter, give them 24 hours, then
+  cancel with no penalty to the owner. That is the unpaid-booking expiry we deliberately did not
+  invent in November — they have now specified it, so it gets built to their rule.
+- `advance-booking-states` already refuses to move an unpaid booking to `ready_for_handover`; that
+  interlock stays and gets a test against the new states.
 
 ---
 
-## Phase 3 — Security deposit
+## Phase C — Security deposit (3 weeks)
 
-**Blocked by: the Phase 0 authorization-timing decision. Do not start before it.**
+§2, and the largest single piece. Blocked on A1.
 
-The deposit is a **separate authorization from the rental payment**, and it must **not** carry
-`transfer_data` — Atussa holds it, not the owner. That means two PaymentIntents per booking, which
-the app has to collect in one checkout flow.
+- Authorize a hold, **valid until 3 days after the end of the rental** (24h to claim + 48h to
+  respond + Atussa decides).
+- **Automatic renewal.** New hold before the old expires, release the old only once the new one
+  succeeds, notify the renter. On failure: 24 hours to add a card or return the item, else the
+  late-return rules start. A scheduler job, fully automatic, and the order matters — releasing
+  first and failing second leaves the rental unsecured.
+- **Warn the owner before he accepts** a rental longer than a hold can cover (§2.3), and let him
+  refuse.
+- One single capture for late fees and damage together (§0), never two.
+- Release when nothing is claimed.
 
-Work: the owner-editable deposit field with a min/max rule, the tooltip and the Learn More link, the
-authorization at whatever moment is agreed, the nine deposit states, release on no-claim, partial
-capture on an approved claim, and honest handling of expiry, insufficient credit and declines.
-
-Two rules from their own documents that must be enforced in code, not just written in the policy:
-
-- **Never show an expired authorization as a secured deposit.**
-- **Never capture the full deposit just because a claim exists.** Capture only a supported amount.
-
----
-
-## Phase 4 — Claims and photo documentation
-
-**Blocked by: Phase 1 and Phase 3, plus the claims-vs-disputes answer.**
-
-The claims flow is fully specified: the owner's 24 hours from actual return, the structured claim
-form, the renter's 24 hours to respond, explicit "silence is not consent", eight claim states, admin
-review with partial approval, and an appeal path.
-
-A disputes module already exists with evidence upload, admin resolution and signed evidence URLs. The
-cheapest correct answer is probably to **extend it** rather than build a parallel system — but that is
-their call, and it changes the estimate.
-
-The four photo checkpoints are mostly prompts and timing rather than new storage. Booking photo upload
-already exists and was fixed last week; what is missing is the prompts at each checkpoint, the
-reminders, and linking media to uploader and timestamp for claim review. Photos are **encouraged, not
-mandatory** at launch.
+**The known limit stays**: a hold is 5 days on Visa and 7 elsewhere, extended holds are
+request-only and not guaranteed per card. Renewal is what makes a 20-day rental possible, and a
+renewal can be declined. The brief accepts this.
 
 ---
 
-## Phase 5 — Owner cancellation and strike tracking
+## Phase D — Late returns and items not returned (2½ weeks)
 
-**Blocked by: nothing beyond Phase 1. Can run early — it is fully specified and independent.**
+§3. Depends on C, because every fee here is taken from the deposit and capped by it.
 
-Mandatory reason from a fixed category list, free text required for "Other", optional evidence, full
-log. Renter refunded 100% including the 15% and taxes, hold released, Atussa keeps no commission.
-
-Strikes: first = warning, second within a rolling 90 days = second warning, third = temporary
-suspension from receiving new bookings, with admin review and appeal. No automatic financial
-penalties at launch.
-
-Needs one answer before building: **what makes a cancellation "unjustified"**, since the whole
-mechanism turns on that word.
-
----
-
-## Phase 6 — Smart Rental Catalog
-
-**Independent track. Can start day one and shares nothing with the payments work.**
-
-Today: 20 flat English category slugs, no subcategories, no translations, no aliases, no eligibility.
-Required: 12 top-level categories, subcategories, standardized item types, bilingual aliases including
-Québec expressions and common misspellings, a classification engine that suggests a category from a
-free-text title, an admin dictionary that changes behaviour **without an app release**, and eligibility
-enforcement for prohibited and restricted items.
-
-Buildable now: the schema, the classification and search engine, the admin tooling, and migration of
-the existing 20 categories and every live listing onto the new taxonomy.
-
-Blocked only on French display names and aliases for launch.
-
-Two details from their spec worth keeping visible: **never use translated labels as identifiers**, and
-**preserve historical listings when a category is renamed, merged or deactivated**. Both are easy to
-get wrong once and painful to undo.
+- **"Request an extension"** — renter asks, owner accepts, extra days charged as a normal rental.
+  New flow, new money path, new notifications.
+- **The late-fee ladder** — nothing under an hour, half a day to five hours, one day at five hours,
+  then a day per 24 hours. Measured from the **planned** end of the rental, which means
+  `rentalEndsAt()` and the listing's own time zone, not `endDate` as stored (DO-NOT #16).
+- **No late fee when the delay is the owner's fault**, which is a human judgement and therefore an
+  admin action, not a rule.
+- **"Item not returned"** — available an hour after the planned end; reminders by notification,
+  email and SMS; after 24 hours the renter's account is blocked, the deposit is captured and the
+  case is marked. Reversible if the item turns up.
 
 ---
 
-## Phase 7 — Compliance
+## Phase E — Problems and claims (3 weeks)
 
-- **18+ check.** Now a Terms requirement. Date of birth is optional today and never validated. Needs a
-  decision on existing accounts with no date of birth: blocked, prompted on next login, or
-  grandfathered.
-- **Owner tax registration** — fields, number-format validation, and behaviour when status changes
-  mid-rental.
+§4. Depends on C.
 
-**The first two were built 2026-11-10.** The decision the 18+ check needed is now a switch —
-`AGE_VERIFICATION=off | new_accounts | all`, defaulting to `off` — because the answer turned out to
-depend on a number nobody had looked up: **zero of 37 accounts have a date of birth, including all 12
-owners**, so blocking on its absence is an outage rather than a policy. Move to `new_accounts` once
-the app ships a date-of-birth field. Tax registration stores and validates the numbers, snapshots the
-status onto each booking so a mid-rental change cannot rewrite history, and **deliberately changes no
-price** while the tax base is unconfirmed. See the Compliance section of `CLAUDE.md`.
-- **Legal pages** served in the app, from final text rather than the current drafts.
-- **Bilingual strings** everywhere.
+- **At pickup** (§4.1) — "not handed over" and "not as described", with photos. **Freezes the
+  owner's payment**, which is only possible under the platform charge model. Not handed over
+  refunds 100%; misleading is decided case by case.
+- **During the rental** (§4.2) — "it stopped working". A breakdown refunds the unused days
+  pro-rata, the same percentage across fees and taxes, which reuses A3's arithmetic.
+- **After the return** (§4.3) — owner claims within 24h, renter responds within **48h** (was 24h),
+  Atussa decides. The decision settles the deposit and nothing else, and the screen must carry
+  their exact sentence in both languages.
+- **The open question that has never been answered**: is this the existing Disputes module or a
+  second system? A claim and a dispute would otherwise be two tables holding the same evidence
+  about the same booking, with two admin screens. **Needs their answer before this phase starts.**
+
+---
+
+## Phase F — Trust and safety (2½ weeks) — **can start today**
+
+§5 and §7. Needs no decision from anybody, which is why it runs first.
+
+1. **Text filter** (§5.2) — block links, emails, street addresses, 7+ digit runs and emoji walls in
+   titles, descriptions and messages before a booking is confirmed, including the obfuscated forms
+   their brief names ("site point com"). Expect to tune it: "2024 model, 1800 W" must pass.
+2. **Report buttons** (§5.2, §7.6) on listings, profiles, messages and reviews. Only
+   `POST /users/:userId/report` exists today.
+3. **Address privacy** (§5.4) — area before a booking is confirmed, exact address after. The
+   `geoPrecision` field already distinguishes a city point from a building.
+4. **Suspension cancels future bookings** (§7.2) — today it only blocks new ones. Their rule
+   cancels every future booking with a 100% refund and a message, while rentals already under way
+   run to their end.
+5. **Force majeure** (§7.3), **fraud freeze** (§7.5 — suspend and hold pending payouts), **deals
+   outside the app** (§7.4), **admin review removal** (§7.7).
+6. **Search ranking** (§5.5) — distance, rating, price and listing quality as the primary order,
+   with a visible "Featured" / « Mis en avant » label. Today a boosted listing leads every sort but
+   distance, which their rule changes.
+7. **Listing rules** (§5.1) — one item and one category per listing, and owners may not write their
+   own money, deposit, cancellation or damage terms.
+
+---
+
+## Phase G — Accounts, identity and legal (2½ weeks) — **can start today**
+
+§6. Also needs no decision.
+
+1. **Terms versioning** (§6.4) — acceptance at signup, at publishing and at booking; store who,
+   which document, which version, which language, and when; a version bump notifies everyone and
+   requires re-acceptance; every old version kept. **And it answers their question: yes, they can
+   publish a new version themselves from an admin page, with no app release.** Same pattern as the
+   catalogue dictionary.
+2. **Stripe Identity** (§0, §6.1) — ID and selfie before publishing a listing and before a renter's
+   **first booking**. Documents stay at Stripe. Roughly $2 per check, which is a per-user cost they
+   should see modelled before launch.
+3. **Quebec residency** (§6.1) on both sides. The 18+ gate already exists behind `AGE_VERIFICATION`
+   and this rides on the same switch, which matters because **zero of 37 accounts hold a date of
+   birth** — turning either on without a collection period locks out every existing user.
+4. **French-first legal text** (§6.5), which needs their final documents.
+
+---
+
+## Phase H — Data residency (1½ weeks) — **their decision, not scoped in the total**
+
+Their own question. Today: the database is in **ca-central-1 (Montréal)**; the API servers, and
+**every uploaded photo** — profiles, listings, pickup and return condition photos, claim evidence —
+are in **us-east-1 (Virginia)**. The Stripe platform account is US-registered.
+
+Moving the photos is not a setting: five collections store the bucket URL verbatim, and
+`getPresignedUrl` and `deleteFromS3` both recover the object key by splitting on
+`.amazonaws.com/`. So it is a bucket copy, a data migration and a code change, done in that order
+with the old bucket readable throughout.
+
+Moving the compute is separate and cheaper — the ALB and Fargate service already exist and would be
+recreated in `ca-central-1`. App Runner is closed to new customers and is the thing being left
+behind anyway.
 
 ---
 
 ## Sequencing
 
 ```
-Phase 0  Unblock ........... ongoing, no code
-Phase 1  Foundations ....... scheduler, states, timestamps, audit trail   ← critical path
-Phase 2  Pricing & payouts . needs Phase 1; ships when tax base confirmed
-Phase 3  Deposit ........... needs the Phase 0 timing decision
-Phase 4  Claims & photos ... needs Phases 1 and 3
-Phase 5  Owner cancellation  needs Phase 1 only — can run early
-Phase 6  Smart Catalog ..... fully parallel from day one
-Phase 7  Compliance ........ anytime
+now ──► F  Trust and safety      ─┐
+        G  Accounts and legal     ├─ neither needs an answer
+        A2 Pricing switch        ─┘  (A2 needs one word)
+
+their answer on section 0 ──► A1 ──► B  Charging schedule
+                                └──► C  Deposit ──► D  Late returns
+                                                └─► E  Claims
+their answer on claims vs disputes ──────────────► E
 ```
 
-### Rough effort
+**The critical path runs through two sentences from the client**, not through development. F and G
+are five weeks of work that can start before either arrives.
 
-Estimates, not quotes, and they assume one backend developer with the app and admin panel moving in
-step. The Smart Catalog assumes no machine-learning work — rules, synonyms and fuzzy matching, which
-is what the acceptance criteria actually describe.
+### Effort, one backend developer
 
-| Phase | Estimate |
-|---|---|
-| 1 — Foundations | 1.5–2 weeks |
-| 2 — Pricing & payouts | 2–3 weeks |
-| 3 — Deposit | 2–3 weeks |
-| 4 — Claims & photos | 2–3 weeks |
-| 5 — Owner cancellation | 1 week |
-| 6 — Smart Catalog | 3–4 weeks (parallel) |
-| 7 — Compliance | 1 week |
+| Phase | | Weeks |
+|---|---|---|
+| A | Switches and refund arithmetic | 1.5 |
+| B | Charging schedule | 2 |
+| C | Security deposit | 3 |
+| D | Late returns | 2.5 |
+| E | Problems and claims | 3 |
+| F | Trust and safety | 2.5 |
+| G | Accounts, identity and legal | 2.5 |
+| | **Total** | **17 weeks** |
+| H | Data residency, if they want it | +1.5 |
 
-Payments track: roughly **9–13 weeks**. With the catalog running in parallel rather than after, the
-whole set lands in about the same window.
+Excludes the Flutter app, the admin panel, translation and legal review. The app side alone is
+substantial — see `BACKEND_CHANGES_FOR_APP_DEV.md`, which already lists 12 sections of catch-up
+before any of this.
 
-Excluded: app and admin-panel work, translation, legal review, and any rework if the tax base comes
-back structurally different from what we have assumed.
-
----
-
-## Risks
-
-1. **The tax base changes the maths after we build it.** Mitigated by making it a strategy, not
-   mitigated entirely. The written confirmation is worth chasing hard.
-2. **The hold duration forces a product change late.** If a single authorization cannot cover their
-   rental lengths, the answer is a product decision — cap rental length, authorize at handover, or
-   drop the guarantee — and it is much cheaper before Phase 3 than during it.
-3. **Backend and app must ship together** for the price display. A backend-only release shows renters
-   a stale fee line; an app-only release shows a number the backend is not sending.
-4. **No owner has ever completed Stripe onboarding.** The payout change cannot be verified end to end
-   until one does, and the `transfers` capability is exactly what is currently restricted. This is a
-   quiet blocker on proving Phase 2 works.
-5. **The scheduler runs in the API process** under the recommendation above. The Mongo lease makes it
-   safe to scale, but the jobs must stay idempotent — a retried tick must not pay an owner twice.
-6. **Three pricing eras now coexist.** Every report, refund and payout path has to read a booking's
-   stored breakdown rather than recompute it.
+With the app and the panel moving in step and nothing blocking, **four months** is the honest
+figure. It was six to eight weeks before this brief.
 
 ---
 
-## What can start tomorrow
+## Risks worth naming now
 
-Without a single answer from the client:
-
-- The scheduler and its Mongo lease.
-- The three state machines and the migration for existing records.
-- Handover and return timestamp recording.
-- The money audit trail.
-- The Smart Catalog schema and classification engine.
-- Owner cancellation and strike tracking.
-
-That is Phase 1, Phase 5 and most of Phase 6 — comfortably enough work to run while Phase 0 is
-resolved, and all of it is needed whatever the client answers.
+- **No owner has completed Stripe onboarding.** A real payout has never run. This has been the
+  oldest open item since October and it blocks proving A1, B and C end to end — not building them.
+- **The platform account is US-registered** while owners are Canadian. Stripe refused a test charge
+  in October for a different reason (incomplete onboarding), so the cross-border question remains
+  formally unproven. An account's country cannot be changed after creation.
+- **Stripe Identity and the per-account fees** (§0: ~$2/owner/month, ~$2/ID check, 0.25% + $0.25
+  per payout) are real unit costs nobody has modelled against the 15% + 15%.
+- **The text filter will produce false positives.** Budget tuning time; a filter that blocks "1800
+  W" teaches people to work around it.
+- **Claims versus Disputes is still unanswered** after six weeks of asking. Phase E is three weeks
+  of work pointed at a question nobody has resolved.
