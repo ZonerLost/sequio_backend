@@ -2,6 +2,8 @@ import { Router } from "express";
 import { ChatController } from "../controllers/chat.controller";
 import { authenticate } from "../middleware/auth.middleware";
 import { validate } from "../middleware/validate.middleware";
+import { reportHandler } from "../controllers/report.controller";
+import { reportTargetSchema } from "../validators/report.validator";
 import { upload } from "../middleware/upload.middleware";
 import {
   startConversationSchema,
@@ -32,5 +34,11 @@ router.put("/:id/read", ctrl.markAsRead.bind(ctrl));
 router.put("/:id/archive", ctrl.archiveConversation.bind(ctrl));
 router.put("/:id/unarchive", ctrl.unarchiveConversation.bind(ctrl));
 router.delete("/:id/messages/:msgId", ctrl.deleteMessage.bind(ctrl));
+/** Section 7.6. The conversation is filled in from the message, so the body need not. */
+router.post(
+  "/:id/messages/:msgId/report",
+  validate(reportTargetSchema),
+  reportHandler("message", "msgId")
+);
 
 export default router;

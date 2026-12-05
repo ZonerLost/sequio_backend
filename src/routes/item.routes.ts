@@ -11,6 +11,8 @@ import {
   feedQuerySchema,
   classifyQuerySchema,
 } from "../validators/item.validator";
+import { reportHandler } from "../controllers/report.controller";
+import { reportTargetSchema } from "../validators/report.validator";
 import { upload } from "../middleware/upload.middleware";
 import { CONSTANTS } from "../config/constants";
 
@@ -43,6 +45,13 @@ router.put("/:id/availability", authenticate, validate(updateAvailabilitySchema)
 router.put("/:id/pause", authenticate, ctrl.pauseListing.bind(ctrl));
 router.put("/:id/resume", authenticate, ctrl.resumeListing.bind(ctrl));
 router.post("/:id/boost", authenticate, ctrl.boostListing.bind(ctrl));
+/** Section 7.6. Two segments, so `/:id` above cannot swallow it (DO-NOT #1). */
+router.post(
+  "/:id/report",
+  authenticate,
+  validate(reportTargetSchema),
+  reportHandler("listing", "id")
+);
 router.put("/:id/pickup-schedule", authenticate, validate(updateScheduleSchema), ctrl.updatePickupSchedule.bind(ctrl));
 router.put("/:id/delivery-schedule", authenticate, validate(updateScheduleSchema), ctrl.updateDeliverySchedule.bind(ctrl));
 

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { UserService } from "../services/user.service";
 import { sendSuccess, sendCreated } from "../helpers/response.helper";
 import { ReportReason } from "../models/user-report.model";
+import { reportService } from "../services/report.service";
 
 const userService = new UserService();
 
@@ -78,13 +79,23 @@ export class UserController {
     } catch (err) { next(err); }
   }
 
+  /**
+   * Reporting a profile, which since section 7.6 is one of four report buttons rather than the
+   * only one. It goes through the same service as the other three so the duplicate rule and the
+   * "cannot report your own" rule cannot drift between them; the route and its body are unchanged.
+   */
   async reportUser(req: Request, res: Response, next: NextFunction) {
     try {
-      const report = await userService.reportUser(req.user!.userId, String(req.params.userId), {
-        reason: req.body.reason as ReportReason,
-        description: req.body.description,
-        conversationId: req.body.conversationId,
-      });
+      const report = await reportService.report(
+        req.user!.userId,
+        "user",
+        String(req.params.userId),
+        {
+          reason: req.body.reason as ReportReason,
+          description: req.body.description,
+          conversationId: req.body.conversationId,
+        }
+      );
       sendCreated(res, "Report submitted", report);
     } catch (err) { next(err); }
   }
