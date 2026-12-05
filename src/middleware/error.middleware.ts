@@ -6,9 +6,20 @@ import type { MulterError } from "multer";
 
 export class AppError extends Error {
   statusCode: number;
-  constructor(message: string, statusCode: number) {
+  /**
+   * Machine-readable detail for the client, surfaced as `errors` in the envelope.
+   *
+   * Optional and almost always absent — the `message` is the contract for nearly every error here.
+   * It exists for the cases where the app has to *act* on the reason rather than print it: the
+   * text filter (section 5.2) returns which rules fired so the app can show its own French copy
+   * instead of parsing an English sentence.
+   */
+  details?: unknown;
+
+  constructor(message: string, statusCode: number, details?: unknown) {
     super(message);
     this.statusCode = statusCode;
+    this.details = details;
     Error.captureStackTrace(this, this.constructor);
   }
 }
@@ -25,7 +36,7 @@ export const errorHandler = (
     method: req.method,
   });
   if (err instanceof AppError) {
-    sendError(res, err.message, err.statusCode);
+    sendError(res, err.message, err.statusCode, err.details);
     return;
   }
   if (err.name === "ValidationError") {

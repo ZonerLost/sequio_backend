@@ -9,9 +9,48 @@ import { emitNewMessage, emitToConversation, emitToUser, joinUserToConversation 
 import { notifyMessageReceived } from "../helpers/notification.triggers";
 import { IConversation, IMessage, MessageType } from "../models/chat.model";
 import { deleteFromS3, uploadToS3 } from "../helpers/s3.helper";
+import { findProhibitedContent, describeHits } from "../helpers/text-filter.helper";
+import { BookingModel, LIVE_BOOKING_STATUSES } from "../models/booking.model";
 
 const chatRepo = new ChatRepository();
 const userRepo = new UserRepository();
+
+/**
+ * Section 5.2: contact details are blocked in messages **before the booking is confirmed**.
+ *
+ * The qualifier is theirs and it is the whole design. Once these two have a live booking they have
+ * to meet: the renter needs the address, somebody runs late and needs a phone, and a filter that
+ * still blocked those would push exactly the conversation Atussa most wants to keep onto SMS. So
+ * the filter guards the window where a deal could still be taken outside the app, and lifts the
+ * moment there is a booking to protect.
+ *
+ * "Confirmed" is read as any **live** booking between the two parties — `LIVE_BOOKING_STATUSES`,
+ * the same list the double-booking check uses. A `pending` request counts: the owner may well be
+ * asking where the renter is before accepting, and a request they then decline leaves the filter
+ * back on for the next message.
+ */
+const assertMessageTextIsClean = async (
+  content: string | undefined,
+  senderId: string,
+  recipientIds: string[]
+): Promise<void> => {
+  if (!content || !content.trim()) return;
+
+  const hits = findProhibitedContent(content);
+  if (!hits.length) return;
+
+  const parties = [senderId, ...recipientIds];
+  const live = await BookingModel.countDocuments({
+    status: { $in: LIVE_BOOKING_STATUSES },
+    renter: { $in: parties },
+    owner: { $in: parties },
+  });
+  if (live > 0) return;
+
+  throw new AppError(describeHits(hits), HTTP_STATUS.UNPROCESSABLE, {
+    blockedBy: hits.map((h) => h.rule),
+  });
+};
 
 interface ParticipantJson {
   _id?: unknown;
@@ -73,6 +112,7 @@ export class ChatService {
 
   async sendMessage(conversationId: string, senderId: string, content: string): Promise<IMessage> {
     const recipientIds = await this.assertCanSend(conversationId, senderId);
+    await assertMessageTextIsClean(content, senderId, recipientIds);
     return this.deliverMessage(conversationId, senderId, recipientIds, { content });
   }
 
@@ -90,6 +130,8 @@ export class ChatService {
     caption?: string
   ): Promise<IMessage> {
     const recipientIds = await this.assertCanSend(conversationId, senderId);
+    // Checked before the upload, so a refused caption does not leave an orphaned S3 object.
+    await assertMessageTextIsClean(caption, senderId, recipientIds);
 
     const imageUrl = await uploadToS3(file.buffer, file.mimetype, "chat-photos");
     try {

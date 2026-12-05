@@ -8,6 +8,7 @@ import {
   ageStatusOf,
 } from "../helpers/compliance.helper";
 import { AddressParts } from "../helpers/geocoding.helper";
+import { findProhibitedContent, describeHits } from "../helpers/text-filter.helper";
 import {
   resolveCoordinates,
   coordinateFields,
@@ -94,6 +95,31 @@ function getOwnerId(item: IItem): string {
   return owner._id ? owner._id.toString() : owner.toString();
 }
 
+/**
+ * Section 5.2: a listing may not carry contact details.
+ *
+ * **Title and description only.** The location fields are deliberately exempt — an address there
+ * is the entire point of the field, and who may see it is section 5.4's business, not this rule's.
+ * Running the filter over `location.address` would make it impossible to list anything.
+ *
+ * 422 rather than 400, matching the prohibited-item refusal: the request is well formed and the
+ * content is what is refused. `errors` carries the rules that fired so the app can show its own
+ * French copy rather than parsing an English sentence.
+ */
+const assertListingTextIsClean = (fields: { title?: unknown; description?: unknown }): void => {
+  const hits = [
+    ...findProhibitedContent(typeof fields.title === "string" ? fields.title : null),
+    ...findProhibitedContent(typeof fields.description === "string" ? fields.description : null),
+  ];
+  if (!hits.length) return;
+
+  // A rule that fires in both the title and the description is one problem, not two.
+  const unique = hits.filter((h, i) => hits.findIndex((o) => o.rule === h.rule) === i);
+  throw new AppError(describeHits(unique), HTTP_STATUS.UNPROCESSABLE, {
+    blockedBy: unique.map((h) => h.rule),
+  });
+};
+
 export class ItemService {
   /**
    * Creates a listing, after deciding where it belongs and whether it may exist at all.
@@ -107,6 +133,8 @@ export class ItemService {
     data: Partial<IItem> & { subcategory?: string; itemType?: string }
   ): Promise<IItem> {
     const { subcategory, itemType, ...fields } = data;
+
+    assertListingTextIsClean(fields);
 
     /**
      * The 18+ check. Listing an item is entering into contracts, same as renting one.
@@ -330,6 +358,11 @@ export class ItemService {
       throw new AppError("Forbidden", HTTP_STATUS.FORBIDDEN);
     const update: Record<string, unknown> = {};
     const { subcategory, itemType, ...fields } = data;
+
+    // Editing contact details into a listing has to be refused for the same reason creating one
+    // with them is — otherwise the rule is one PUT away from being bypassed, exactly like the
+    // prohibited-item check below.
+    assertListingTextIsClean(fields);
 
     /**
      * Re-place the listing when anything that decides its place changed.
