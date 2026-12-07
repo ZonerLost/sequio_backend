@@ -38,6 +38,7 @@ dollars are expected — `amount: 4000` is read as $4,000 and refused by the cap
 | | Section | Why |
 |---|---|---|
 | **Now** | 14 | Deployed 7 Dec: search order changed, two new listing rules, ratings fixed |
+| High | 15 | New prompts and screens for section 6 — nothing enforced yet, but collecting the data now is what lets the client switch the rules on |
 | **Now** | 13 | Three rules deployed 5 Dec; two of them change responses you already read |
 | **Now** | 2 | Two unknown statuses are being written in production as of 17 Nov, automatically |
 | **Now** | 1 | A live state the app mishandles today |
@@ -913,7 +914,102 @@ list in Swagger: `/admin/users/{id}/ban`, `/unban`, `/freeze-payouts`, `/unfreez
 
 ---
 
+## 15. Accounts, legal and identity — new screens, nothing enforced yet
+
+Section 6 of the brief. **Everything here is switched off**, so nothing you ship will refuse
+anybody — but the backend already tells you what to ask for, and collecting it now is what makes
+turning the switches on later a non-event rather than an outage.
+
+### 15a. `compliance` on the profile has three blocks now, not one
+
+`GET /users/profile` returns:
+
+```jsonc
+"compliance": {
+  "age":       { "needsDateOfBirth": true,  "blocked": false, "ageVerified": false },
+  "residency": { "province": null, "allowed": false, "needsProvince": true, "blocked": false },
+  "identity":  { "status": "unverified", "verifiedAt": null, "required": false }
+}
+```
+
+**`needs*` means ask. `blocked` means refuse. They are different fields on purpose**, and today
+every `needs*` is true for almost every account while every `blocked` is false. Prompt on the
+first, never gate on it; gate only on `blocked`.
+
+Why the prompts matter now, with the real numbers:
+
+| | |
+|---|---|
+| Date of birth | **0 of 37** accounts have one |
+| Province | **1 of 39** says Quebec; 25 say nothing, 12 say "Canada" |
+| Identity | nobody has verified |
+
+If the app starts collecting these, the client can turn each rule on without locking anyone out.
+If it does not, every switch stays off indefinitely.
+
+### 15b. Province is now a real field, not free text
+
+The backend normalises `"Québec"`, `"quebec"`, `"QC"` to `QC`, and treats a **country** as having
+said nothing — twelve accounts currently have `province: "Canada"`, which is why. Send a province,
+not a country. `compliance.residency.province` comes back normalised.
+
+### 15c. Legal documents — new endpoints
+
+| | |
+|---|---|
+| `GET /legal` | current version of every document |
+| `GET /legal/:slug?lang=fr\|en` | one document's text. **French unless English is asked for** — section 6.5, the reverse of the rest of this API |
+| `GET /legal/pending` | what this member still has to accept |
+| `POST /legal/accept` | record a tick |
+| `GET /legal/my-acceptances` | their own history |
+
+`POST /legal/accept` takes `{ slug, context, language }` where context is `signup`,
+`publish_listing`, `booking` or `reaccept`. **There is no `version` field** — the server resolves
+it, so a client cannot record acceptance of something the person never saw.
+
+**Add the checkbox in three places** (their rules 1–3): account creation, publishing a listing,
+and booking. The checkout checkbox already exists in the app but was never recorded anywhere, so
+it needs wiring to this endpoint.
+
+**Poll `GET /legal/pending` on launch.** When the client publishes a new version everyone has to
+accept it again, and this is how the app finds out. It returns entries at every setting of the
+switch, including today's, so you can build and test the whole flow before anything is enforced.
+
+Nothing is published yet, so `GET /legal` returns an empty list until the client writes their
+documents in. Build against that.
+
+### 15d. Identity verification — two endpoints
+
+| | |
+|---|---|
+| `GET /users/identity` | status: `unverified`, `requires_input`, `processing`, `verified`, `canceled` |
+| `POST /users/identity/session` | starts a check, returns `{ url, status }` |
+
+Open the `url` in a browser or web view; Stripe hosts the flow. **The member comes back before
+the check has finished** — the result arrives by webhook, so poll `GET /users/identity` on return
+rather than assuming success. `processing` is a normal state and can last a few minutes.
+
+A failed check carries `lastError` with Stripe's own reason — show it, or the member has no idea
+what to fix.
+
+Calling `POST .../session` twice returns the **same** session rather than starting a second one.
+That is deliberate: each check costs the client about $2.
+
+**Do not build an ID upload screen.** The existing `POST /users/identity-verify`, which uploads a
+document to our own storage, is what this replaces — their section 0 says ID documents stay at
+Stripe, not in the app.
+
+---
+
 ## Checklist
+
+**Prompts worth adding now, while nothing is enforced** (§15)
+
+- [ ] Date of birth, province and identity prompts driven by `compliance.*.needs*` — never gate on them
+- [ ] Terms checkbox at signup, at publishing and at booking, wired to `POST /legal/accept`
+- [ ] Poll `GET /legal/pending` on launch
+- [ ] Identity flow: open the hosted URL, then poll `GET /users/identity` on return
+- [ ] Send a province, not a country
 
 **Required now — live in production today**
 

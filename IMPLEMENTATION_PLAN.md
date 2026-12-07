@@ -1,7 +1,7 @@
 # Implementation plan — the November 23–24 brief
 
 Written 2026-12-05 against `bad0229`, for *Atussa — Developer brief: policy changes of Nov 23–24,
-2026*. It supersedes the November 9 plan, which covered the earlier specification; the phases that
+2026*. **Updated 2026-12-07: phases F and G are complete.** It supersedes the November 9 plan, which covered the earlier specification; the phases that
 plan delivered are marked **built** below rather than deleted, because what is already done is half
 of what a plan is for.
 
@@ -157,7 +157,7 @@ renewal can be declined. The brief accepts this.
 
 ---
 
-## Phase F — Trust and safety (2½ weeks) — **can start today**
+## Phase F — Trust and safety — **DONE, deployed 2026-12-07**
 
 §5 and §7. Needs no decision from anybody, which is why it runs first.
 
@@ -181,7 +181,7 @@ renewal can be declined. The brief accepts this.
 
 ---
 
-## Phase G — Accounts, identity and legal (2½ weeks) — **can start today**
+## Phase G — Accounts, identity and legal — **DONE, pending deploy**
 
 §6. Also needs no decision.
 
@@ -217,6 +217,46 @@ behind anyway.
 
 ---
 
+## What phases F and G actually shipped
+
+Both are complete and in production (G pending one deploy). Twelve sections of the brief, plus
+two bugs found on the way.
+
+| Section | | Commit |
+|---|---|---|
+| §5.1 | One item per listing, no owner-written money/deposit/cancellation/damage terms | `02536af` |
+| §5.2 | Contact details blocked in listings and early messages | `3d9e987` |
+| §5.4 | Exact address hidden until a booking is confirmed | `5fef913` |
+| §5.5 | Ranking by distance, rating, price and quality; boost as a lift; `featured` label | `70fb24c` |
+| §6.1 | Quebec-only, behind a switch | `6b4cc0d` |
+| §6.1 | Stripe Identity, behind a switch | `2e6d8b1` |
+| §6.4 | Legal document versions, acceptance records, the admin publishing page | `837a03a` |
+| §7.1 | Cancellation reasons classified against their list | `e4cba83` |
+| §7.2 | A suspension cancels the owner's future bookings | `640da4e` |
+| §7.4/7.5 | Enforcement record and payout freeze | `c6a3f08` |
+| §7.6 | Report buttons on listings, profiles, messages and reviews | `586e2a9` |
+| — | **Ratings were permanently zero** since launch, and are fixed and backfilled | `3a13689` |
+| — | **The live API docs carried no `/auth` endpoints**, from one duplicate YAML key | this commit |
+
+### Four things ship switched off, and they are one conversation
+
+`AGE_VERIFICATION`, `TERMS_ENFORCEMENT`, `RESIDENCY_ENFORCEMENT` and `IDENTITY_VERIFICATION` all
+default to `off`. Three of them because the live data says enforcing would lock almost everybody
+out, and the numbers are not close:
+
+| Rule | What enforcing today would do |
+|---|---|
+| 18+ | 0 of 37 accounts have a date of birth |
+| Terms acceptance | the deployed app has no checkbox, so every sign-up, listing and booking fails |
+| Quebec only | admits **1 of 39** accounts, refusing 11 of the 12 owners |
+| Identity | works on day one, and **charges about $2 per member** |
+
+All four prompt through the profile at every setting, so the app can collect what is missing long
+before anything is refused. The client needs to decide, once: what happens to the accounts that
+predate each rule, and whether they will pay per head for identity.
+
+---
+
 ## Sequencing
 
 ```
@@ -242,9 +282,9 @@ are five weeks of work that can start before either arrives.
 | C | Security deposit | 3 |
 | D | Late returns | 2.5 |
 | E | Problems and claims | 3 |
-| F | Trust and safety | 2.5 |
-| G | Accounts, identity and legal | 2.5 |
-| | **Total** | **17 weeks** |
+| F | Trust and safety | ~~2.5~~ **done** |
+| G | Accounts, identity and legal | ~~2.5~~ **done** |
+| | **Remaining** | **12 weeks**, all of it A–E |
 | H | Data residency, if they want it | +1.5 |
 
 Excludes the Flutter app, the admin panel, translation and legal review. The app side alone is
