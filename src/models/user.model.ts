@@ -103,6 +103,19 @@ const UserSchema = new Schema<IUser>(
     isActive: { type: Boolean, default: true },
     isBanned: { type: Boolean, default: false },
     /**
+     * Section 7.5: payouts held while suspected fraud is looked into.
+     *
+     * A **date, not a flag**, for the same reason `ownerSuspendedUntil` is one — it records when
+     * the hold started, which is the first thing anyone reviewing the case asks. Absent means not
+     * frozen; never filter on `{ payoutsFrozenAt: null }` for the old accounts that predate it
+     * (DO-NOT #13), use `$exists` or a truthiness check.
+     *
+     * Separate from `isBanned` on purpose. Freezing money and closing an account are different
+     * decisions with different evidence: a payout can be held while a case is open without
+     * cutting off somebody who may turn out to have done nothing wrong.
+     */
+    payoutsFrozenAt: { type: Date },
+    /**
      * Suspended from receiving new bookings after a third owner cancellation in 90 days.
      *
      * A date rather than a flag, read at booking time, so the suspension lapses on its own with no

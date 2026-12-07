@@ -6,6 +6,10 @@ import Joi from "joi";
 import { reviewCancellationSchema } from "../validators/booking.validator";
 import { taxRegistrationReviewSchema } from "../validators/compliance.validator";
 import {
+  enforcementSchema,
+  enforcementReversalSchema,
+} from "../validators/account-action.validator";
+import {
   createCategorySchema,
   updateCategorySchema,
   createSubcategorySchema,
@@ -98,8 +102,36 @@ router.get("/users/:id", ...adminGuard, ctrl.getUserById.bind(ctrl));
 router.get("/users/:id/identity-doc", ...adminGuard, ctrl.getIdentityDoc.bind(ctrl));
 router.put("/users/:id", ...adminGuard, validate(userProfileSchema), ctrl.updateUserProfile.bind(ctrl));
 router.put("/users/:id/role", ...adminGuard, validate(roleSchema), ctrl.updateUserRole.bind(ctrl));
-router.put("/users/:id/ban", ...adminGuard, ctrl.banUser.bind(ctrl));
-router.put("/users/:id/unban", ...adminGuard, ctrl.unbanUser.bind(ctrl));
+/**
+ * Sections 7.4 and 7.5. Both now take a **required** reason and note — the record of the decision
+ * is the requirement, not decoration, and a closed account nobody can explain is indefensible the
+ * moment the member disputes it. This is a breaking change for the panel's existing ban button.
+ */
+router.put(
+  "/users/:id/ban",
+  ...adminGuard,
+  validate(enforcementSchema),
+  ctrl.banUser.bind(ctrl)
+);
+router.put(
+  "/users/:id/unban",
+  ...adminGuard,
+  validate(enforcementReversalSchema),
+  ctrl.unbanUser.bind(ctrl)
+);
+router.put(
+  "/users/:id/freeze-payouts",
+  ...adminGuard,
+  validate(enforcementSchema),
+  ctrl.freezePayouts.bind(ctrl)
+);
+router.put(
+  "/users/:id/unfreeze-payouts",
+  ...adminGuard,
+  validate(enforcementReversalSchema),
+  ctrl.unfreezePayouts.bind(ctrl)
+);
+router.get("/users/:id/actions", ...adminGuard, ctrl.accountActions.bind(ctrl));
 router.put("/users/:id/verify-identity", ...adminGuard, ctrl.verifyIdentity.bind(ctrl));
 /**
  * Confirming an owner's GST/QST registration. A human step: the format is checked in code, but only

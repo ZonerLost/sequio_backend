@@ -6,6 +6,10 @@ import {
   withSignedBookingPhotosAll,
 } from "../helpers/booking-photos.helper";
 import { ItemModel } from "../models/item.model";
+import {
+  AccountActionModel,
+  AccountActionReason,
+} from "../models/account-action.model";
 import { BookingModel } from "../models/booking.model";
 import { PaymentModel } from "../models/payment.model";
 import { EcoImpactModel } from "../models/eco.model";
@@ -508,24 +512,122 @@ export class AdminService {
     return { rows, pagination: buildPagination(total, page, limit) };
   }
 
-  async banUser(userId: string) {
+  /**
+   * Closes an account, and records who decided, why, and what was said.
+   *
+   * Section 7.4 is explicit — *"Staff decide by hand, after talking with the member. Save the date
+   * and a note of that conversation."* This used to be `{ isBanned: true }` and nothing else: no
+   * reason, no author, no date, no note. An account closed with no record is indefensible the
+   * moment the member disputes it, and "we spoke to them first" is not a claim a boolean supports.
+   *
+   * **`reason` and `note` are required.** That is a breaking change for the admin panel's existing
+   * ban button, and a deliberate one: the note is the requirement, not decoration.
+   */
+  async banUser(
+    userId: string,
+    adminId: string,
+    input: { reason: AccountActionReason; note: string }
+  ) {
     const user = await UserModel.findByIdAndUpdate(
       userId,
       { isBanned: true, isActive: false },
       { new: true }
     ).select("-password");
     if (!user) throw new AppError("User not found", HTTP_STATUS.NOT_FOUND);
+
+    await AccountActionModel.create({
+      user: userId,
+      actor: adminId,
+      action: "ban",
+      reason: input.reason,
+      note: input.note,
+    });
     return user;
   }
 
-  async unbanUser(userId: string) {
+  /** Reopening an account is also a decision, so it is also recorded. */
+  async unbanUser(userId: string, adminId: string, input: { note: string }) {
     const user = await UserModel.findByIdAndUpdate(
       userId,
       { isBanned: false, isActive: true },
       { new: true }
     ).select("-password");
     if (!user) throw new AppError("User not found", HTTP_STATUS.NOT_FOUND);
+
+    await AccountActionModel.create({
+      user: userId,
+      actor: adminId,
+      action: "unban",
+      reason: "member_request",
+      note: input.note,
+    });
     return user;
+  }
+
+  /**
+   * Section 7.5: holds the money this owner is owed while a case is open.
+   *
+   * **Separate from a ban on purpose.** Freezing money and closing an account are different
+   * decisions with different evidence, and a payout can be held while somebody is investigated
+   * without cutting off a member who may turn out to have done nothing wrong.
+   *
+   * Nothing is cancelled. `release-owner-payouts` skips a frozen owner and reports them as
+   * `skipped_owner_payouts_frozen`, so the money stays due and goes out on the next tick after
+   * the freeze is lifted. An investigation that clears somebody must not also cost them their
+   * earnings.
+   */
+  async freezePayouts(
+    userId: string,
+    adminId: string,
+    input: { reason: AccountActionReason; note: string }
+  ) {
+    const user = await UserModel.findByIdAndUpdate(
+      userId,
+      { payoutsFrozenAt: new Date() },
+      { new: true }
+    ).select("-password");
+    if (!user) throw new AppError("User not found", HTTP_STATUS.NOT_FOUND);
+
+    await AccountActionModel.create({
+      user: userId,
+      actor: adminId,
+      action: "freeze_payouts",
+      reason: input.reason,
+      note: input.note,
+    });
+    return user;
+  }
+
+  async unfreezePayouts(userId: string, adminId: string, input: { note: string }) {
+    const user = await UserModel.findByIdAndUpdate(
+      userId,
+      { $unset: { payoutsFrozenAt: "" } },
+      { new: true }
+    ).select("-password");
+    if (!user) throw new AppError("User not found", HTTP_STATUS.NOT_FOUND);
+
+    await AccountActionModel.create({
+      user: userId,
+      actor: adminId,
+      action: "unfreeze_payouts",
+      reason: "other",
+      note: input.note,
+    });
+    return user;
+  }
+
+  /** The account's enforcement history — what an administrator reads before deciding again. */
+  async accountActions(userId: string, page = 1, limit = 20) {
+    const [actions, total] = await Promise.all([
+      AccountActionModel.find({ user: userId })
+        .populate("actor", "firstName lastName email")
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      AccountActionModel.countDocuments({ user: userId }),
+    ]);
+    return { actions, pagination: buildPagination(total, page, limit) };
   }
 
   async getIdentityDoc(userId: string) {

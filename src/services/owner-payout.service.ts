@@ -54,6 +54,8 @@ export type SkipReason =
   | "stripe_not_configured"
   | "owner_has_no_stripe_account"
   | "owner_payouts_not_enabled"
+  /** Section 7.5: an administrator is holding this owner's money while a case is open. */
+  | "owner_payouts_frozen"
   | "no_charge_to_transfer_from"
   | "booking_not_payable"
   | "nothing_to_pay";
@@ -197,7 +199,27 @@ export class OwnerPayoutService {
     }
     const payoutCents = payable;
 
-    const owner = await UserModel.findById(base.payee).select("stripeAccount").lean();
+    const owner = await UserModel.findById(base.payee)
+      .select("stripeAccount payoutsFrozenAt")
+      .lean();
+
+    /**
+     * Section 7.5: *"we need to be able to suspend the account, freeze the payments waiting to be
+     * paid."*
+     *
+     * Checked **before** the Stripe account is, so a frozen owner is reported as frozen rather
+     * than as some incidental onboarding problem. The payout is skipped, never cancelled: the
+     * money stays due and goes out on the next tick after the freeze is lifted, because a fraud
+     * investigation that clears somebody must not also have cost them their earnings.
+     *
+     * This is the half of §7.5 that actually holds money, and it only bites under the platform
+     * charge model — under `destination` the owner was paid at capture and there is nothing left
+     * to hold. One more reason the Section 0 answer matters.
+     */
+    if (owner?.payoutsFrozenAt) {
+      return result({ amountCents: payoutCents, skipped: "owner_payouts_frozen" });
+    }
+
     const account = owner?.stripeAccount;
     if (!account?.id) return result({ amountCents: payoutCents, skipped: "owner_has_no_stripe_account" });
     /**

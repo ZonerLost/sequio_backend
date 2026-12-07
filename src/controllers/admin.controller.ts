@@ -259,15 +259,53 @@ export class AdminController {
 
   async banUser(req: Request, res: Response, next: NextFunction) {
     try {
-      const user = await adminService.banUser(String(req.params.id));
+      const user = await adminService.banUser(String(req.params.id), req.user!.userId, {
+        reason: req.body.reason,
+        note: req.body.note,
+      });
       sendSuccess(res, "User banned", user);
     } catch (err) { next(err); }
   }
 
   async unbanUser(req: Request, res: Response, next: NextFunction) {
     try {
-      const user = await adminService.unbanUser(String(req.params.id));
+      const user = await adminService.unbanUser(String(req.params.id), req.user!.userId, {
+        note: req.body.note,
+      });
       sendSuccess(res, "User unbanned", user);
+    } catch (err) { next(err); }
+  }
+
+  /** Section 7.5 — hold this owner's pending payouts while a case is open. */
+  async freezePayouts(req: Request, res: Response, next: NextFunction) {
+    try {
+      const user = await adminService.freezePayouts(String(req.params.id), req.user!.userId, {
+        reason: req.body.reason,
+        note: req.body.note,
+      });
+      sendSuccess(res, "Payouts frozen", user);
+    } catch (err) { next(err); }
+  }
+
+  async unfreezePayouts(req: Request, res: Response, next: NextFunction) {
+    try {
+      const user = await adminService.unfreezePayouts(String(req.params.id), req.user!.userId, {
+        note: req.body.note,
+      });
+      sendSuccess(res, "Payouts released", user);
+    } catch (err) { next(err); }
+  }
+
+  /** The account's enforcement history — section 7.4's record of what was decided and why. */
+  async accountActions(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { page, limit } = req.query;
+      const { actions, pagination } = await adminService.accountActions(
+        String(req.params.id),
+        page ? Number(page) : 1,
+        limit ? Number(limit) : 20
+      );
+      sendSuccess(res, "Account actions retrieved", actions, 200, pagination);
     } catch (err) { next(err); }
   }
 
