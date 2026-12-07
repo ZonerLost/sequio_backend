@@ -3,6 +3,7 @@ import {
   OwnerCancellationModel,
   OwnerCancellationReason,
   SUSPENSION_DAYS,
+  countsAsStrikeByDefault,
   STRIKE_WINDOW_DAYS,
 } from "../models/owner-cancellation.model";
 import { BookingModel } from "../models/booking.model";
@@ -80,7 +81,20 @@ export class OwnerCancellationService {
       );
     }
 
-    const { strikeNumber, outcome } = await this.applyStrike(ownerId);
+    /**
+     * Section 7.1 classifies the reasons, so the system no longer treats every cancellation as a
+     * strike and leave an administrator to excuse the legitimate ones. Theft, a broken or
+     * dangerous item, a medical or family emergency, force majeure and a failed deposit hold are
+     * their "OK" list; everything else counts.
+     *
+     * **Still a default.** The reason is the owner's unverified claim, so `review` can reinstate a
+     * strike this waived — which is why the row is written either way, with the count it would
+     * have been. An owner filing a scheduling conflict as force majeure is caught by a human.
+     */
+    const countsAsStrike = countsAsStrikeByDefault(input.reason);
+    const { strikeNumber, outcome } = countsAsStrike
+      ? await this.applyStrike(ownerId)
+      : { strikeNumber: await this.strikesInWindow(ownerId), outcome: "none" as const };
 
     let record;
     try {
@@ -91,7 +105,7 @@ export class OwnerCancellationService {
         reason: input.reason,
         explanation: input.explanation,
         evidence,
-        countsAsStrike: true,
+        countsAsStrike,
         outcome,
         strikeNumber,
       });
@@ -395,6 +409,22 @@ export class OwnerCancellationService {
    * Called **before** the new row is written, so the number it returns is the strike this
    * cancellation is about to become.
    */
+  /**
+   * How many strikes this owner already has in the window.
+   *
+   * Used when a cancellation is waived: the row still records the number the owner was on, so a
+   * later reinstatement by an administrator has somewhere honest to start from, and the history
+   * reads correctly rather than showing every waived cancellation as "strike 0".
+   */
+  private async strikesInWindow(ownerId: string): Promise<number> {
+    const since = new Date(Date.now() - STRIKE_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+    return OwnerCancellationModel.countDocuments({
+      owner: ownerId,
+      countsAsStrike: true,
+      createdAt: { $gte: since },
+    });
+  }
+
   private async applyStrike(
     ownerId: string
   ): Promise<{ strikeNumber: number; outcome: "none" | "warning" | "final_warning" | "suspension" }> {

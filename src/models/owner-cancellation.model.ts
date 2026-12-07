@@ -32,10 +32,50 @@ export const OWNER_CANCELLATION_REASONS = [
   "damaged_or_unavailable",
   "theft",
   "emergency",
+  /** Section 7.3: storm, official alert, evacuation, disaster. Added 2026-12-07. */
+  "force_majeure",
+  /** Section 7.1: the deposit hold failed at pickup, so the rental could not start. */
+  "deposit_hold_failed",
   "scheduling_conflict",
+  /** Named separately from `scheduling_conflict` because section 7.1 lists it separately. */
+  "double_booking",
+  "no_longer_renting",
   "other",
 ] as const;
 export type OwnerCancellationReason = (typeof OWNER_CANCELLATION_REASONS)[number];
+
+/**
+ * Which reasons are acceptable — section 7.1 of the client's November 23–24 brief.
+ *
+ * > *"OK reasons (with proof): theft, item broken or dangerous, medical or family emergency,
+ * > force majeure, the deposit hold failed at pickup. Not OK reasons: schedule conflict, double
+ * > booking, 'I don't want to rent anymore', cancelling to rent it again at a higher price."*
+ *
+ * **This answers the question we had open since October**: "unjustified" was never defined, so
+ * every cancellation counted as a strike and an administrator excused the legitimate ones
+ * afterwards. Deliberately harsh, and the right default while nobody had defined the word. They
+ * have now defined it, so the default follows their list.
+ *
+ * **It is still only a default.** `review` can reinstate a strike the system waived or excuse one
+ * it recorded — their own sentence is *"Atussa staff decide if the reason is OK or not"*, and the
+ * reason is the owner's unverified claim until somebody looks at the evidence. An owner who files
+ * a scheduling conflict as force majeure is caught by a human, not by this table.
+ *
+ * `other` is unjustified by default, which keeps the old behaviour for the one reason that says
+ * nothing: an owner with a genuine excuse the list does not cover writes it in `explanation` and
+ * an administrator excuses it.
+ */
+export const JUSTIFIED_CANCELLATION_REASONS: readonly OwnerCancellationReason[] = [
+  "damaged_or_unavailable",
+  "theft",
+  "emergency",
+  "force_majeure",
+  "deposit_hold_failed",
+];
+
+/** Whether this reason counts against the owner, before any administrator has looked at it. */
+export const countsAsStrikeByDefault = (reason: OwnerCancellationReason): boolean =>
+  !JUSTIFIED_CANCELLATION_REASONS.includes(reason);
 
 /** How long a third strike keeps an owner from receiving new bookings. */
 export const SUSPENSION_DAYS = 30;
