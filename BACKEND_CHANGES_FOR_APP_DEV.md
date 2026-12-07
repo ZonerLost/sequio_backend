@@ -37,6 +37,7 @@ dollars are expected — `amount: 4000` is read as $4,000 and refused by the cap
 
 | | Section | Why |
 |---|---|---|
+| **Now** | 14 | Deployed 7 Dec: search order changed, two new listing rules, ratings fixed |
 | **Now** | 13 | Three rules deployed 5 Dec; two of them change responses you already read |
 | **Now** | 2 | Two unknown statuses are being written in production as of 17 Nov, automatically |
 | **Now** | 1 | A live state the app mishandles today |
@@ -851,9 +852,77 @@ the filter"* — so put the report button where someone would look after being b
 
 ---
 
+## 14. Live since 7 December — search order, listing rules, enforcement
+
+### 14a. Search results come back in a different order &nbsp;— *behaviour change*
+
+Section 5.5. `sortBy` now defaults to **`relevance`**, not `createdAt`. An unparameterised
+`GET /items` returns a different order than it did yesterday: distance, rating, price and listing
+quality, with a paid boost as a lift rather than an override.
+
+- **`featured: true`** is on every boosted listing. The client requires a label — EN "Featured",
+  FR « Mis en avant ». It is a boolean so you render your own translated copy, like
+  `errors.blockedBy`.
+- **Boost no longer puts a listing first.** It used to sort above everything; now a boosted
+  listing 40 km away ranks below a strong one 200 m away. If any screen assumes boosted listings
+  lead the list, that assumption is gone.
+- `sortBy=createdAt` still works if a screen genuinely wants newest-first — ask for it explicitly.
+- `relevanceScore` is deliberately **not** returned. It is an internal ordering decision.
+- `distanceKm` is unchanged and still exact: it is computed before the point is rounded for
+  §13a's address masking, so "2.3 km away" stays accurate on a card whose pin is a circle.
+
+### 14b. Two new rules when creating or editing a listing &nbsp;— *new 422s*
+
+Section 5.1, and they return the same `errors.blockedBy` shape as §13b.
+
+| | |
+|---|---|
+| `quantity` above 1 | **400** — "One item per listing". One category per listing already held. |
+| Owner-written terms | **422** — `own_deposit_terms`, `own_cancellation_terms`, `own_damage_terms`, `own_money_terms` |
+
+The owner may not set their own money, deposit, cancellation or damage terms: *"$200 deposit
+required"*, *"no refunds once booked"*, *"you pay for any damage"*. Atussa's policy applies to
+every rental, and a listing that says otherwise is a contract the platform will not honour.
+
+**`usageNotes` is a new optional field** (max 1000 characters) and it is where the permitted
+guidance goes — *"indoor use only"*, *"please return it clean"*. Add it to the Add Item and Edit
+Listing screens; without it owners have nowhere legitimate to put that text and will write it into
+the description, where the same checks apply anyway.
+
+Ordinary descriptions are unaffected: *"no damage, excellent condition"*, *"worth $2000 new"* and
+*"$50 per day"* all pass. The rule is about an owner **setting terms**, not about mentioning money.
+
+A listing that breaks §5.1 and §5.2 at once reports both in `blockedBy`, so show them all — fixing
+the phone number and then being refused for the deposit is a bad experience you can avoid.
+
+### 14c. Ratings are real now
+
+Every user and item rating had been `0` since launch — a string-vs-ObjectId bug in the aggregation
+meant the average was computed over nothing and the zero was stored. Fixed and backfilled on
+7 December: 6 users and 3 items now carry their actual ratings.
+
+**If any screen hides a rating when it is 0, or treats 0 as "unrated", check it.** Those zeros
+were wrong and are now real numbers. `averageRating` and `totalReviews` are the fields.
+
+### 14d. For the admin panel, not the app
+
+`PUT /admin/users/:id/ban` now **requires** `reason` and `note` (minimum 10 characters), and so do
+unban and the two new payout endpoints. The existing ban button will 400 until it sends them. Full
+list in Swagger: `/admin/users/{id}/ban`, `/unban`, `/freeze-payouts`, `/unfreeze-payouts`,
+`/actions`.
+
+---
+
 ## Checklist
 
 **Required now — live in production today**
+
+- [ ] Search order changed: boosted listings no longer lead the list (§14a)
+- [ ] Show the "Featured" / « Mis en avant » label on `featured: true` (§14a)
+- [ ] Add the `usageNotes` field to Add Item and Edit Listing (§14b)
+- [ ] Handle the new listing-rule 422s, same `errors.blockedBy` shape as §13b (§14b)
+- [ ] Check any screen that treats a 0 rating as "unrated" — ratings are real now (§14c)
+- [ ] Admin panel: ban/unban now require a reason and a note (§14d)
 
 - [ ] Draw a circle when `location.approximate` is true, never a pin (§13a)
 - [ ] Stop rendering an empty address line on a masked listing (§13a)
