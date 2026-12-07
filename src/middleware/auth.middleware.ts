@@ -23,6 +23,31 @@ export const authenticate = (
   }
 };
 
+/**
+ * Reads the token when there is one, and never refuses.
+ *
+ * For routes that are public but answer *differently* to a signed-in caller. Browsing listings is
+ * the case that forced it: section 5.4 hides a listing's exact address until the viewer has a
+ * confirmed booking, and `GET /items` has no `authenticate`, so until now an owner looking at
+ * their own listing was indistinguishable from a stranger and would have had it hidden from them.
+ *
+ * **A bad token is ignored rather than rejected.** The route works without one, so refusing an
+ * expired token here would turn a browse into a 401 for somebody who never needed to be signed in
+ * — and the app's token refresh is not guaranteed to have run before a background fetch. The
+ * caller is simply treated as anonymous, which is the safe direction for a privacy rule.
+ */
+export const identify = (req: Request, _res: Response, next: NextFunction): void => {
+  const authHeader = req.headers.authorization;
+  if (authHeader?.startsWith("Bearer ")) {
+    try {
+      req.user = verifyAccessToken(authHeader.split(" ")[1]);
+    } catch {
+      // Anonymous. Deliberately silent: see above.
+    }
+  }
+  next();
+};
+
 export const authorize = (...roles: string[]) => {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.user || !roles.includes(req.user.role)) {

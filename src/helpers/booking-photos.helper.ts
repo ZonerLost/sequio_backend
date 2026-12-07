@@ -1,4 +1,6 @@
 import { signUrls } from "./s3.helper";
+import { ADDRESS_VISIBLE_STATUSES, maskLocation } from "./location-privacy.helper";
+import type { BookingStatus } from "../models/booking.model";
 
 /**
  * Serves a booking's pre/post-rental condition photos as short-lived signed URLs.
@@ -31,6 +33,32 @@ import { signUrls } from "./s3.helper";
 /** One hour — long enough to open a booking and zoom a photo; short enough that a shared link dies. */
 export const PHOTO_URL_TTL_SECONDS = 3600;
 
+/**
+ * Section 5.4, on the item a booking carries.
+ *
+ * Every booking read populates `item` with its `location`, so hiding the address on the listing
+ * screen and returning it on the booking screen would hide nothing at all. The entitlement here is
+ * simpler than on a listing: the booking **is** the entitlement, so its own status decides.
+ *
+ * It lives inside the photo wrapper on purpose rather than at nine call sites. That wrapper is
+ * already the one thing every path returning a booking goes through — seven in `booking.service`
+ * and two admin reads — and `scripts/booking-photos-run.cjs` asserts against the source that none
+ * of them forgets it. A second list of call sites to keep in step is the bug this avoids.
+ *
+ * An administrator read is masked too, which is a deliberate over-reach: an admin who needs the
+ * address has the listing itself, and the booking screen is not where that belongs.
+ */
+const maskItemAddressUnlessConfirmed = (plain: Record<string, unknown>): void => {
+  const item = plain.item as Record<string, unknown> | null | undefined;
+  if (!item || typeof item !== "object" || !item.location) return;
+
+  const status = plain.status as BookingStatus | undefined;
+  if (status && ADDRESS_VISIBLE_STATUSES.includes(status)) return;
+
+  plain.item = { ...item, location: maskLocation(item.location as never) };
+};
+
+
 export const withSignedBookingPhotos = async <T>(booking: T): Promise<T> => {
   if (!booking) return booking;
 
@@ -40,9 +68,11 @@ export const withSignedBookingPhotos = async <T>(booking: T): Promise<T> => {
       ? doc.toObject()
       : { ...(booking as unknown as Record<string, unknown>) };
 
+  maskItemAddressUnlessConfirmed(plain);
+
   const pre = plain.preRentalPhotos as string[] | undefined;
   const post = plain.postRentalPhotos as string[] | undefined;
-  // Nothing to sign, and nothing to promise about expiry.
+  // Nothing to sign, and nothing to promise about expiry — but the address above is already done.
   if (!pre?.length && !post?.length) return plain as unknown as T;
 
   const [signedPre, signedPost] = await Promise.all([

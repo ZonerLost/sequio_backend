@@ -10,6 +10,11 @@ import {
 import { AddressParts } from "../helpers/geocoding.helper";
 import { findProhibitedContent, describeHits } from "../helpers/text-filter.helper";
 import {
+  LocationViewer,
+  withLocationPrivacy,
+  withLocationPrivacyAll,
+} from "../helpers/location-privacy.helper";
+import {
   resolveCoordinates,
   coordinateFields,
   coordinateUpdate,
@@ -211,7 +216,11 @@ export class ItemService {
     return created;
   }
 
-  async getItems(query: Record<string, unknown>) {
+  /**
+   * @param viewer who is asking, for section 5.4. An absent viewer is anonymous, and an
+   *   anonymous caller never sees an exact address.
+   */
+  async getItems(query: Record<string, unknown>, viewer: LocationViewer = {}) {
     const {
       page = 1,
       limit = 10,
@@ -307,10 +316,13 @@ export class ItemService {
       hasPrev: Number(page) > 1,
     };
 
-    return { items, pagination };
+    return { items: withLocationPrivacyAll(items, viewer), pagination };
   }
 
-  async getFeed(query: { lat?: number; lng?: number; radius?: number; limit?: number }) {
+  async getFeed(
+    query: { lat?: number; lng?: number; radius?: number; limit?: number },
+    viewer: LocationViewer = {}
+  ) {
     const { lat, lng, radius = DEFAULT_RADIUS_KM, limit = 10 } = query;
     const baseFilter: FilterQuery = visibleToPublic();
     const centre = centreOf(lat, lng);
@@ -330,17 +342,20 @@ export class ItemService {
 
     // Distance goes on all three sections when a centre is known: a renter wants "how far away is
     // this" on every card, not only on the nearby one.
+    // Masking runs after `attachDistance`, which already returns plain objects. Distance is
+    // computed from the real point and then the point is rounded — a renter still sees an
+    // accurate "2.3 km away" on a card whose pin is a circle.
     return {
-      nearMe: attachDistance(nearMe.items, centre),
-      popular: attachDistance(popular.items, centre),
-      recent: attachDistance(recent.items, centre),
+      nearMe: withLocationPrivacyAll(attachDistance(nearMe.items, centre), viewer),
+      popular: withLocationPrivacyAll(attachDistance(popular.items, centre), viewer),
+      recent: withLocationPrivacyAll(attachDistance(recent.items, centre), viewer),
     };
   }
 
-  async getItemById(id: string): Promise<IItem> {
+  async getItemById(id: string, viewer: LocationViewer = {}): Promise<Record<string, unknown>> {
     const item = await itemRepo.findById(id);
     if (!item) throw new AppError("Item not found", HTTP_STATUS.NOT_FOUND);
-    return item;
+    return withLocationPrivacy(item, viewer);
   }
 
   async getMyListings(ownerId: string): Promise<IItem[]> {

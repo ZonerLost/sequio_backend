@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { ItemController } from "../controllers/item.controller";
-import { authenticate } from "../middleware/auth.middleware";
+import { authenticate, identify } from "../middleware/auth.middleware";
 import { validate } from "../middleware/validate.middleware";
 import {
   createItemSchema,
@@ -24,16 +24,21 @@ router.get("/form-config", ctrl.getFormConfig.bind(ctrl));
 router.get("/boost-config", ctrl.getBoostConfig.bind(ctrl));
 
 // Public list routes
-router.get("/", validate(itemQuerySchema, "query"), ctrl.getItems.bind(ctrl));
+/**
+ * Public, but the answer depends on who is asking: section 5.4 hides a listing's exact
+ * address until the viewer owns it or holds a confirmed booking on it. `identify` reads the
+ * token when one is sent and never refuses, so these stay open to anonymous callers.
+ */
+router.get("/", identify, validate(itemQuerySchema, "query"), ctrl.getItems.bind(ctrl));
 router.get("/catalog", ctrl.getCatalog.bind(ctrl));
 router.get("/classify", validate(classifyQuerySchema, "query"), ctrl.classifyTitle.bind(ctrl));
-router.get("/feed", validate(feedQuerySchema, "query"), ctrl.getFeed.bind(ctrl));
+router.get("/feed", identify, validate(feedQuerySchema, "query"), ctrl.getFeed.bind(ctrl));
 
 // Authenticated list routes
 router.get("/my-listings", authenticate, ctrl.getMyListings.bind(ctrl));
 
 // Single item routes
-router.get("/:id", ctrl.getItemById.bind(ctrl));
+router.get("/:id", identify, ctrl.getItemById.bind(ctrl));
 router.post("/", authenticate, validate(createItemSchema), ctrl.createItem.bind(ctrl));
 router.put("/:id", authenticate, validate(updateItemSchema), ctrl.updateItem.bind(ctrl));
 router.delete("/:id", authenticate, ctrl.deleteItem.bind(ctrl));

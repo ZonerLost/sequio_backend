@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { ItemService } from "../services/item.service";
 import { sendSuccess, sendCreated } from "../helpers/response.helper";
+import { viewerFor } from "../helpers/location-privacy.helper";
 
 const itemService = new ItemService();
 
@@ -14,14 +15,23 @@ export class ItemController {
 
   async getItems(req: Request, res: Response, next: NextFunction) {
     try {
-      const { items, pagination } = await itemService.getItems(req.query);
+      // Section 5.4: who is asking decides whether the exact address comes back. These
+      // routes carry `identify`, so `req.user` is set when a token was sent and absent
+      // otherwise — an anonymous caller is simply never entitled.
+      const { items, pagination } = await itemService.getItems(
+        req.query,
+        await viewerFor(req.user)
+      );
       sendSuccess(res, "Items retrieved", items, 200, pagination);
     } catch (err) { next(err); }
   }
 
   async getItemById(req: Request, res: Response, next: NextFunction) {
     try {
-      const item = await itemService.getItemById(String(req.params.id));
+      const item = await itemService.getItemById(
+        String(req.params.id),
+        await viewerFor(req.user)
+      );
       sendSuccess(res, "Item retrieved", item);
     } catch (err) { next(err); }
   }
@@ -111,7 +121,7 @@ export class ItemController {
         // `distance` is the alias the app already sends; the service holds the default.
         radius: radius ? Number(radius) : distance ? Number(distance) : undefined,
         limit: limit ? Number(limit) : 10,
-      });
+      }, await viewerFor(req.user));
       sendSuccess(res, "Feed retrieved", result);
     } catch (err) { next(err); }
   }
