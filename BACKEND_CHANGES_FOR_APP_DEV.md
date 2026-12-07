@@ -37,6 +37,7 @@ dollars are expected — `amount: 4000` is read as $4,000 and refused by the cap
 
 | | Section | Why |
 |---|---|---|
+| **Now** | 13 | Three rules deployed 5 Dec; two of them change responses you already read |
 | **Now** | 2 | Two unknown statuses are being written in production as of 17 Nov, automatically |
 | **Now** | 1 | A live state the app mishandles today |
 | **Now** | 12 | French: 393 strings are waiting in your repo and no screen reads them |
@@ -755,7 +756,110 @@ supplying separately, not a French version of what is there.
 
 ---
 
+## 13. Live since 5 December — three rules from the November brief
+
+All three are **deployed**. Two of them change responses you are already reading, so this section
+is ahead of sections 3 to 9 in priority despite its number.
+
+### 13a. A listing's exact address is now hidden &nbsp;— *response shape change*
+
+Section 5.4 of their brief: the area before a booking is confirmed, the exact address after.
+
+On any listing the caller is **not** entitled to, `location` now comes back like this:
+
+```jsonc
+"location": {
+  "city": "Montreal", "province": "QC", "country": "Canada",
+  "coordinates": { "lat": 45.5, "lng": -73.57 },   // rounded to 2 decimals, ~1.1 km
+  "approximate": true,
+  "approximateRadiusM": 1200
+}
+```
+
+**`address` is absent, and so is `geo`.** The point is rounded, not exact.
+
+| Who sees the exact address | |
+|---|---|
+| The owner | always, on their own listing |
+| An administrator | always |
+| A renter | once their booking on it reaches **`accepted`** — not while it is `pending`, and not after it is `cancelled` |
+| Anyone else | never |
+
+**What you have to do:**
+
+1. **Draw a circle, not a pin, when `approximate` is true.** `approximateRadiusM` is the radius.
+   A pin rendered from a rounded point looks exact and is up to a kilometre out, which is worse
+   than an honest circle — that is the whole reason the flag is in the payload rather than left
+   for you to infer.
+2. **Do not render an empty address line.** Show the city, or your own "Exact address shown once
+   your booking is confirmed".
+3. **`distanceKm` is still exact.** It is computed before the point is rounded, so "2.3 km away"
+   on a card remains accurate. Do not recompute distance from the rounded coordinates.
+4. **The same masking applies to `booking.item.location`**, keyed on that booking's own status. A
+   pending booking shows the area; an accepted one shows the address. So the address appearing is
+   a *reason to refresh* the booking screen after acceptance.
+
+**Send a token on browse if you have one.** `GET /items`, `/items/feed` and `/items/:id` now read
+the `Authorization` header when it is present — they are still public and still work without it,
+but an owner who sends no token will see their own listing masked. A stale or expired token is
+ignored rather than rejected, so these never turn into a 401.
+
+### 13b. Contact details are blocked in listings and messages &nbsp;— *new 422*
+
+Section 5.2. Links, email addresses, street addresses, seven or more digits and more than three
+emoji in a row are refused in a listing's **title and description** and in **chat messages**.
+
+```jsonc
+// 422
+{ "success": false,
+  "message": "Phone numbers are not allowed. Keep the conversation in Atussa.",
+  "errors": { "blockedBy": ["phone_number"] } }
+```
+
+- **`errors.blockedBy` is there so you can show French copy** rather than parsing the English
+  message. The values are `link`, `email`, `street_address`, `phone_number`, `emoji_wall`.
+- **Several rules can fire at once**, so `blockedBy` is an array — show them all, or someone fixes
+  the phone number and is then refused for the link.
+- **Messages are only filtered before a booking is confirmed.** Once the two parties have a live
+  booking they have to arrange the handover, so addresses and numbers go through. Nothing for you
+  to do; the backend decides.
+- **The listing's own location fields are exempt.** This applies to title and description only.
+- Expect the occasional complaint: `SKU 12345678` is refused, because their rule is seven or more
+  digits and eight bare digits is a plausible number. That is their call to relax, not ours.
+
+### 13c. Report buttons on listings, messages and reviews
+
+Section 7.6. Three new routes, all with the same body as the profile report you already send:
+
+```
+POST /items/:id/report
+POST /reviews/:id/report
+POST /chats/:id/messages/:msgId/report
+```
+
+```jsonc
+{ "reason": "spam", "description": "optional, max 500" }
+```
+
+`reason` is the existing list: `spam`, `fake_profile`, `harassment`, `inappropriate_content`,
+`scam`, `other`. **409** means this person already reported that exact thing; **400** means they
+are trying to report their own. A message report fills in its conversation itself, so you need not
+send `conversationId`.
+
+The client asks for these explicitly as the appeal route for 13b — *"people will find ways around
+the filter"* — so put the report button where someone would look after being blocked.
+
+---
+
 ## Checklist
+
+**Required now — live in production today**
+
+- [ ] Draw a circle when `location.approximate` is true, never a pin (§13a)
+- [ ] Stop rendering an empty address line on a masked listing (§13a)
+- [ ] Send the access token on browse requests so an owner sees their own address (§13a)
+- [ ] Handle the 422 from the text filter, keyed on `errors.blockedBy` (§13b)
+- [ ] Report buttons on listings, messages and reviews (§13c)
 
 **Required now — two statuses are being written in production as you read this**
 

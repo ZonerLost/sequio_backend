@@ -125,12 +125,29 @@ export class OwnerCancellationService {
       notifyOwnerStrike(ownerId, outcome, strikeNumber, SUSPENSION_DAYS).catch(() => {});
     }
 
+    /**
+     * Section 7.2's new consequence, and the reason it runs here rather than inside `applyStrike`:
+     * the booking that triggered the suspension has to be cancelled and refunded **first**, or it
+     * would be swept up by this and refunded twice.
+     */
+    const suspensionSweep =
+      outcome === "suspension"
+        ? await this.cancelFutureBookingsOnSuspension(ownerId, bookingId)
+        : { cancelled: 0, refundsOutstanding: 0 };
+
     return {
       cancellation: record,
       outcome,
       strikeNumber,
       // The panel and the app both need to know a cancellation happened but the money did not move.
       refundOutstanding: refund.attempted && !refund.succeeded,
+      /**
+       * What the suspension took with it. An administrator reviewing this needs to know that
+       * suspending one owner cancelled nine other bookings, and whether any of those refunds is
+       * still owed.
+       */
+      suspensionCancelled: suspensionSweep.cancelled,
+      suspensionRefundsOutstanding: suspensionSweep.refundsOutstanding,
     };
   }
 
@@ -150,7 +167,16 @@ export class OwnerCancellationService {
    */
   private async refundInFull(
     booking: { _id: mongoose.Types.ObjectId; paymentStatus?: string },
-    cancellationId: string,
+    /**
+     * The `OwnerCancellation` row to stamp the outcome on, or **null** when there isn't one.
+     *
+     * A suspension cancels the owner's remaining future bookings (section 7.2), and those are not
+     * owner cancellations: the owner did not choose them and did not give a reason. Writing a row
+     * with a reason nobody supplied — and then having to remember it must not count as a strike —
+     * is the "field name that is wrong half the time" trap. Those cancellations are recorded on
+     * the booking and in the money ledger instead.
+     */
+    cancellationId: string | null,
     reason: string
   ): Promise<{ attempted: boolean; succeeded: boolean }> {
     /**
@@ -266,13 +292,101 @@ export class OwnerCancellationService {
       });
     }
 
-    await OwnerCancellationModel.findByIdAndUpdate(cancellationId, {
-      "refund.attempted": true,
-      "refund.succeeded": succeeded,
-      ...(error ? { "refund.error": error.slice(0, 500) } : {}),
-    });
+    if (cancellationId) {
+      await OwnerCancellationModel.findByIdAndUpdate(cancellationId, {
+        "refund.attempted": true,
+        "refund.succeeded": succeeded,
+        ...(error ? { "refund.error": error.slice(0, 500) } : {}),
+      });
+    } else {
+      // A suspension cancellation has no OwnerCancellation row, so the outstanding debt has to be
+      // visible somewhere. `cancellation.refundOutstanding` on the booking is where support looks.
+      await BookingModel.findByIdAndUpdate(booking._id, {
+        "cancellation.refundOutstanding": !succeeded,
+        ...(error ? { "cancellation.refundError": error.slice(0, 500) } : {}),
+      });
+    }
 
     return { attempted: true, succeeded };
+  }
+
+  /**
+   * Section 7.2: a suspension cancels the owner's **future** bookings, in full.
+   *
+   * > *"the owner cannot get new bookings; all his future bookings are cancelled, renters get
+   * > 100% back and a message; rentals already started continue until the item is returned."*
+   *
+   * Four judgements, all of which cost money if they are wrong:
+   *
+   * 1. **"Future" means the renter does not have the item yet** — `pending`, `accepted` and
+   *    `ready_for_handover`. From `active` onward the rental is under way and the client is
+   *    explicit that it runs to its end. That is the same line `cancelOwnBooking` already draws:
+   *    once the renter has the item, cancelling is not the remedy.
+   * 2. **None of these counts as a strike.** They are the consequence of a suspension, not three
+   *    new offences, and counting them would extend the suspension that caused them. No
+   *    `OwnerCancellation` row is written at all, which is what makes that true by construction
+   *    rather than by a flag somebody can forget.
+   * 3. **It never throws.** The owner's own cancellation and the suspension have already
+   *    succeeded and been recorded by the time this runs. A refund that Stripe refuses leaves
+   *    `cancellation.refundOutstanding` for support, exactly like the single-booking path; letting
+   *    it propagate would fail a request whose real work was already done.
+   * 4. **The renter is not told why.** They get "the owner can no longer host this rental" and
+   *    their money back. *This owner has been suspended for repeated cancellations* is a
+   *    disclosure about a third party, and the renter-facing booking error already avoids it.
+   *
+   * Returns counts for the caller to surface; the administrator needs to know that suspending one
+   * owner cancelled nine bookings.
+   */
+  private async cancelFutureBookingsOnSuspension(
+    ownerId: string,
+    excludeBookingId: string
+  ): Promise<{ cancelled: number; refundsOutstanding: number }> {
+    const result = { cancelled: 0, refundsOutstanding: 0 };
+
+    try {
+      const upcoming = await BookingModel.find({
+        owner: ownerId,
+        _id: { $ne: excludeBookingId },
+        status: { $in: ["pending", "accepted", "ready_for_handover"] },
+      }).select("_id item renter paymentStatus");
+
+      for (const booking of upcoming) {
+        try {
+          await BookingModel.findByIdAndUpdate(booking._id, {
+            status: "cancelled",
+            cancelReason: "[owner suspended] The owner can no longer host this rental.",
+            cancelledAt: new Date(),
+          });
+          result.cancelled += 1;
+
+          const refund = await this.refundInFull(booking, null, "Owner suspended");
+          if (refund.attempted && !refund.succeeded) result.refundsOutstanding += 1;
+
+          const item = await ItemModel.findById(getId(booking.item)).select("title").lean();
+          notifyBookingCancelledByOwner(
+            getId(booking.renter),
+            item?.title ?? "your booking",
+            booking._id.toString(),
+            "the owner can no longer host this rental",
+            refund.succeeded
+          ).catch(() => {});
+        } catch (err) {
+          // One booking failing must not strand the rest. The suspension stands either way.
+          logger.error("Could not cancel a future booking after an owner suspension", {
+            ownerId,
+            bookingId: booking._id.toString(),
+            message: (err as Error).message,
+          });
+        }
+      }
+    } catch (err) {
+      logger.error("Could not list an owner's future bookings after a suspension", {
+        ownerId,
+        message: (err as Error).message,
+      });
+    }
+
+    return result;
   }
 
   /**
