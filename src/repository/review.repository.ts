@@ -1,3 +1,5 @@
+import mongoose from "mongoose";
+
 import { ReviewModel, IReview } from "../models/review.model";
 
 export class ReviewRepository {
@@ -63,11 +65,25 @@ export class ReviewRepository {
     return { reviews, total };
   }
 
+  /**
+   * **`new mongoose.Types.ObjectId(...)`, not the raw string** — DO-NOT #5.
+   *
+   * Mongoose casts a string id inside `find()` but **not** inside `aggregate()`, so
+   * `{ $match: { reviewee: "65f..." } }` compares a string against an ObjectId, matches nothing,
+   * and returns an empty result that looks exactly like "this person has no reviews". That is why
+   * every rating on this platform had been `0` since launch while reviews were being written
+   * normally: `updateUserRating` stored the 0 this returned.
+   *
+   * Section 5.5 of the client's November brief asks for search results ordered partly by rating,
+   * which is what finally made this urgent — ranking on a column that is always zero produces an
+   * order that looks random and reads as a broken ranking rather than a broken rating.
+   */
   async getAverageRating(
     revieweeId: string
   ): Promise<{ average: number; total: number }> {
+    if (!mongoose.Types.ObjectId.isValid(revieweeId)) return { average: 0, total: 0 };
     const result = await ReviewModel.aggregate([
-      { $match: { reviewee: revieweeId } },
+      { $match: { reviewee: new mongoose.Types.ObjectId(revieweeId) } },
       {
         $group: {
           _id: null,
@@ -83,11 +99,13 @@ export class ReviewRepository {
     };
   }
 
+  /** Same cast, same reason as `getAverageRating` above. */
   async getItemAverageRating(
     itemId: string
   ): Promise<{ average: number; total: number }> {
+    if (!mongoose.Types.ObjectId.isValid(itemId)) return { average: 0, total: 0 };
     const result = await ReviewModel.aggregate([
-      { $match: { item: itemId, type: "renter_to_item" } },
+      { $match: { item: new mongoose.Types.ObjectId(itemId), type: "renter_to_item" } },
       {
         $group: {
           _id: null,
