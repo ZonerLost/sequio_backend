@@ -277,6 +277,17 @@ export class ItemService {
      * listings.
      */
     const byDistance = sortBy === "distance" && centre !== null;
+    /**
+     * Section 5.5's order, and **the default** since 2026-12-07: distance, rating, price and
+     * listing quality, with boost as a lift rather than an override. See
+     * `relevance.helper.ts`.
+     *
+     * An explicit `sortBy` still wins, so a client asking for `price` or `createdAt` gets
+     * exactly that — the change is only to what happens when nobody asks for anything, which
+     * is what browse does.
+     */
+    const byRelevance =
+      !byDistance && (!sortBy || sortBy === "relevance" || sortBy === "distance");
 
     if (search) {
       Object.assign(
@@ -293,13 +304,24 @@ export class ItemService {
           page: Number(page),
           limit: pageSize,
         })
+      : byRelevance
+      ? await itemRepo.findManyByRelevance(filter, {
+          near: centre,
+          radiusKm: centre ? radiusKm : undefined,
+          page: Number(page),
+          limit: pageSize,
+        })
       : await itemRepo.findMany(
           { ...filter, ...(centre ? withinRadius(centre, radiusKm) : {}) },
           {
             page: Number(page),
             limit: pageSize,
-            // "distance" is not a stored field; without a centre it cannot mean anything.
-            sortBy: sortBy === "distance" ? "createdAt" : (sortBy as string),
+            // Neither "distance" nor "relevance" is a stored field, so neither can be a mongoose
+            // sort key. Both are handled above; this is the belt-and-braces for a future caller.
+            sortBy:
+              sortBy === "distance" || sortBy === "relevance"
+                ? "createdAt"
+                : (sortBy as string),
             sortOrder: sortOrder as "asc" | "desc",
           }
         );

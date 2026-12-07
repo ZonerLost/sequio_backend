@@ -171,9 +171,14 @@ export const itemQuerySchema = Joi.object({
   condition: Joi.string().valid("new", "like_new", "good", "fair").optional(),
   search: Joi.string().optional(),
   sortBy: Joi.string()
-    // "distance" needs lat+lng; the service falls back to createdAt without them.
-    .valid("dailyRate", "createdAt", "averageRating", "totalRentals", "distance")
-    .default("createdAt"),
+    // "distance" needs lat+lng; the service falls back to the default without them.
+    //
+    // **The default is `relevance` since 2026-12-07** — section 5.5 of the client's November
+    // brief: distance, rating, price and listing quality, with boost as a lift rather than the
+    // override it used to be. `createdAt` is still available by asking for it, and that is a real
+    // change in what an unparameterised `GET /items` returns, so the app and the panel were told.
+    .valid("relevance", "dailyRate", "createdAt", "averageRating", "totalRentals", "distance")
+    .default("relevance"),
   sortOrder: Joi.string().valid("asc", "desc").default("desc"),
   lat: Joi.number().min(-90).max(90).optional(),
   lng: Joi.number().min(-180).max(180).optional(),
