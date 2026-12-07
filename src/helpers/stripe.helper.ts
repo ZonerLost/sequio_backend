@@ -458,3 +458,57 @@ export const createRefund = async (params: {
 
   return stripeRequest<StripeRefund>("POST", "/refunds", payload, params.idempotencyKey);
 };
+
+/**
+ * Stripe Identity — section 6.1 and section 0 of the client's November 2026 brief.
+ *
+ * > *"Stripe Identity (ID + selfie, about 2 $ per check). ID documents stay at Stripe, not in our
+ * > app (to be confirmed)."*
+ *
+ * That last clause is the point of using Stripe for this at all, and it is the same argument as
+ * Connect: **no identity document ever reaches this database.** Stripe collects the photograph
+ * and the selfie, runs the comparison and keeps the file; we store a session id and a status.
+ * A breach here exposes nothing a passport scan would.
+ *
+ * `require_matching_selfie` is what makes it "ID + selfie" rather than a document check, and it
+ * is what their two dollars buys.
+ */
+export interface StripeVerificationSession {
+  id: string;
+  status: "requires_input" | "processing" | "verified" | "canceled";
+  client_secret?: string;
+  /** The hosted page to send the member to. */
+  url?: string;
+  last_error?: { code?: string; reason?: string };
+  verified_outputs?: Record<string, unknown>;
+}
+
+export const createIdentitySession = async (params: {
+  userId: string;
+  returnUrl?: string;
+  idempotencyKey?: string;
+}): Promise<StripeVerificationSession> => {
+  const payload: Record<string, unknown> = {
+    type: "document",
+    "options[document][require_matching_selfie]": true,
+    /**
+     * Only our own user id, deliberately. Metadata is returned on the webhook and visible in the
+     * Stripe dashboard; a name or an email in here would be identity data leaving the database
+     * for no reason, which is the opposite of why this integration exists.
+     */
+    "metadata[userId]": params.userId,
+  };
+  if (params.returnUrl) payload.return_url = params.returnUrl;
+
+  return stripeRequest<StripeVerificationSession>(
+    "POST",
+    "/identity/verification_sessions",
+    payload,
+    params.idempotencyKey
+  );
+};
+
+export const getIdentitySession = async (
+  sessionId: string
+): Promise<StripeVerificationSession> =>
+  stripeRequest<StripeVerificationSession>("GET", `/identity/verification_sessions/${sessionId}`);

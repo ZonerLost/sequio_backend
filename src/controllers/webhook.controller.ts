@@ -9,6 +9,8 @@ import {
 import { payoutService } from "../services/payout.service";
 import { paymentService } from "../services/payment.service";
 import { logger } from "../config/logger";
+import { identityService } from "../services/identity.service";
+import type { StripeVerificationSession } from "../helpers/stripe.helper";
 
 const webhookService = new WebhookService();
 
@@ -35,6 +37,16 @@ export class WebhookController {
         await paymentService.handlePaymentIntentSucceeded(event.data.object as StripePaymentIntent);
       } else if (event.type === "payment_intent.payment_failed") {
         await paymentService.handlePaymentIntentFailed(event.data.object as StripePaymentIntent);
+      } else if (event.type.startsWith("identity.verification_session.")) {
+        /**
+         * Section 6.1. **This is how a check actually completes**, not the return URL: Stripe's
+         * hosted flow sends the member back before the comparison has finished, so the status
+         * that matters arrives here. All four states are recorded, not only `verified` — a
+         * member whose check failed needs to be told why.
+         */
+        await identityService.handleWebhook(
+          event.data.object as StripeVerificationSession & { metadata?: { userId?: string } }
+        );
       }
 
       sendSuccess(res, "Webhook received");

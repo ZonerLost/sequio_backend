@@ -3,6 +3,7 @@ import { UserService } from "../services/user.service";
 import { sendSuccess, sendCreated } from "../helpers/response.helper";
 import { ReportReason } from "../models/user-report.model";
 import { reportService } from "../services/report.service";
+import { identityService } from "../services/identity.service";
 
 const userService = new UserService();
 
@@ -76,6 +77,27 @@ export class UserController {
     try {
       const blocked = await userService.getBlockedUsers(req.user!.userId);
       sendSuccess(res, "Blocked users retrieved", blocked);
+    } catch (err) { next(err); }
+  }
+
+  /** Section 6.1: where this member stands on their identity check. */
+  async identityStatus(req: Request, res: Response, next: NextFunction) {
+    try {
+      const status = await identityService.statusOf(req.user!.userId);
+      sendSuccess(res, "Identity status retrieved", status);
+    } catch (err) { next(err); }
+  }
+
+  /**
+   * Starts a Stripe Identity check and returns the hosted link.
+   *
+   * Reuses an open session rather than creating a second one — each created session is a
+   * potential charge, and a double tap should not cost two dollars twice.
+   */
+  async startIdentityCheck(req: Request, res: Response, next: NextFunction) {
+    try {
+      const session = await identityService.startSession(req.user!.userId);
+      sendSuccess(res, "Identity verification started", session);
     } catch (err) { next(err); }
   }
 

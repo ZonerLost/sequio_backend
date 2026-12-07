@@ -11,6 +11,7 @@ import { AddressParts } from "../helpers/geocoding.helper";
 import { findProhibitedContent } from "../helpers/text-filter.helper";
 import { findOwnPolicyTerms } from "../helpers/listing-rules.helper";
 import { legalService } from "./legal.service";
+import { identityService } from "./identity.service";
 import {
   residencyStatusOf,
   RESIDENCY_REFUSAL_MESSAGE,
@@ -207,6 +208,9 @@ export class ItemService {
         HTTP_STATUS.FORBIDDEN
       );
     }
+
+    /** Section 6.1: an identity check before publishing. Off by default — each one costs ~$2. */
+    await identityService.requireVerified(ownerId, "publish_listing");
 
     /**
      * Where the listing belongs, and whether the Prohibited and Restricted Items Policy allows it.

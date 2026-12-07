@@ -94,7 +94,33 @@ const UserSchema = new Schema<IUser>(
     isEmailVerified: { type: Boolean, default: false },
     isPhoneVerified: { type: Boolean, default: false },
     isIdentityVerified: { type: Boolean, default: false },
+    /**
+     * An identity document stored in **our** S3. 16 accounts have one.
+     *
+     * Section 0 of the November brief moves away from this: *"ID documents stay at Stripe, not
+     * in our app."* Kept because the data exists and deleting somebody's record is the client's
+     * decision, not a side effect of shipping a feature — but nothing new should be written
+     * here. `identityVerification` below is the replacement.
+     */
     identityDocument: { type: String },
+    /**
+     * Stripe Identity — section 6.1. **Status only, never a document.**
+     *
+     * Same argument as `stripeAccount`: Stripe collects the photograph and the selfie, runs the
+     * comparison and keeps the file, and this database holds a session id and a word. A breach
+     * here exposes nothing a passport scan would. Never add a document, a name read off one, or
+     * a date of birth extracted from one.
+     */
+    identityVerification: {
+      sessionId: { type: String },
+      status: {
+        type: String,
+        enum: ["requires_input", "processing", "verified", "canceled"],
+      },
+      verifiedAt: { type: Date },
+      /** Stripe's own reason when a check fails, for support to read back to the member. */
+      lastError: { type: String },
+    },
     rentalHistory: [{ type: Schema.Types.ObjectId, ref: "Booking" }],
     lendingHistory: [{ type: Schema.Types.ObjectId, ref: "Booking" }],
     averageRating: { type: Number, default: 0 },

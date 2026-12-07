@@ -2,6 +2,7 @@ import { BookingRepository } from "../repository/booking.repository";
 import { ItemRepository } from "../repository/item.repository";
 import { UserModel } from "../models/user.model";
 import { legalService } from "./legal.service";
+import { identityService } from "./identity.service";
 import {
   residencyStatusOf,
   RESIDENCY_REFUSAL_MESSAGE,
@@ -129,6 +130,12 @@ export class BookingService {
         HTTP_STATUS.FORBIDDEN
       );
     }
+
+    /**
+     * Section 6.1's new clause: an identity check before a renter's **first** booking. Their
+     * wording, and it means a renter who has booked before is never asked again.
+     */
+    await identityService.requireVerified(renterId, "first_booking");
 
     const item = await itemRepo.findById(data.itemId);
     if (!item) throw new AppError("Item not found", HTTP_STATUS.NOT_FOUND);

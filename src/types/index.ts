@@ -44,6 +44,13 @@ export interface IUser extends Document {
   isPhoneVerified: boolean;
   isIdentityVerified: boolean;
   identityDocument?: string;
+  /** Stripe Identity status only — the document itself never reaches this database. */
+  identityVerification?: {
+    sessionId?: string;
+    status?: "requires_input" | "processing" | "verified" | "canceled";
+    verifiedAt?: Date;
+    lastError?: string;
+  };
   rentalHistory: Types.ObjectId[];
   lendingHistory: Types.ObjectId[];
   averageRating: number;

@@ -26,6 +26,13 @@ router.post("/fcm-token", ...saveFCMTokenHandler);
 router.get("/payout-account", payoutCtrl.getStatus.bind(payoutCtrl));
 router.post("/payout-account/onboarding-link", payoutCtrl.createOnboardingLink.bind(payoutCtrl));
 
+/**
+ * Section 6.1 — Stripe Identity. Both are above `/:userId/report` by position, and neither is a
+ * single segment under a parameter, so neither can be swallowed (DO-NOT #1).
+ */
+router.get("/identity", ctrl.identityStatus.bind(ctrl));
+router.post("/identity/session", ctrl.startIdentityCheck.bind(ctrl));
+
 // Presence (online / last seen)
 router.get("/:userId/presence", ctrl.getPresence.bind(ctrl));
 

@@ -171,6 +171,29 @@ export const ENV = {
     : "off",
 
   /**
+   * Whether a Stripe Identity check is required — section 6.1 of the November 2026 brief:
+   * *"ID check is required before publishing a listing, and NEW: also before a renter's first
+   * booking."*
+   *
+   * `off` by default and for once that is not only about existing data: **each check costs the
+   * client about $2**, and nobody has modelled that against the 15% + 15% yet. Turning this on
+   * starts spending money per member, so it is their decision to make with a number in front of
+   * them. `new_accounts` holds accounts created since `IDENTITY_ENFORCED_FROM`; `all` holds
+   * everyone. Never gates signing in. See `identity.service.ts`.
+   */
+  IDENTITY_VERIFICATION: ["off", "new_accounts", "all"].includes(
+    String(process.env.IDENTITY_VERIFICATION)
+  )
+    ? String(process.env.IDENTITY_VERIFICATION)
+    : "off",
+
+  /** The cutoff `new_accounts` uses. Absent means nobody is held to it. */
+  IDENTITY_ENFORCED_FROM: process.env.IDENTITY_ENFORCED_FROM ?? "",
+
+  /** Where Stripe returns the member after the hosted identity flow. */
+  STRIPE_IDENTITY_RETURN_URL: process.env.STRIPE_IDENTITY_RETURN_URL ?? "",
+
+  /**
    * Geocoding: turning an address into coordinates.
    *
    * Default provider is OpenStreetMap Nominatim, which needs no key and is the same data the
