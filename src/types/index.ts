@@ -125,7 +125,10 @@ export interface IItem extends Document {
   depositAmount: number;
   minRentalDays: number;
   maxRentalDays?: number;
+  /** Section 5.1: one item per listing, so this is pinned to 1 by the validator. */
   quantity: number;
+  /** Section 5.1: how to use the item ("indoor use only"). Not a place for owner terms. */
+  usageNotes?: string;
   currency: string;
   location: {
     address: string;

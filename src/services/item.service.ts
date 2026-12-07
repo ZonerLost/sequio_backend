@@ -8,7 +8,8 @@ import {
   ageStatusOf,
 } from "../helpers/compliance.helper";
 import { AddressParts } from "../helpers/geocoding.helper";
-import { findProhibitedContent, describeHits } from "../helpers/text-filter.helper";
+import { findProhibitedContent } from "../helpers/text-filter.helper";
+import { findOwnPolicyTerms } from "../helpers/listing-rules.helper";
 import {
   LocationViewer,
   withLocationPrivacy,
@@ -111,16 +112,38 @@ function getOwnerId(item: IItem): string {
  * content is what is refused. `errors` carries the rules that fired so the app can show its own
  * French copy rather than parsing an English sentence.
  */
-const assertListingTextIsClean = (fields: { title?: unknown; description?: unknown }): void => {
+const assertListingTextIsClean = (fields: {
+  title?: unknown;
+  description?: unknown;
+  usageNotes?: unknown;
+}): void => {
+  const str = (v: unknown) => (typeof v === "string" ? v : null);
+
+  /**
+   * Two checks over the same text, because they refuse different things.
+   *
+   * §5.2 refuses **contact details** — a way to take the deal off the platform. §5.1 refuses the
+   * owner **setting their own terms** about money, deposit, cancellation or damage, which is a
+   * contract Atussa will not honour and the renter will believe. An owner can hit one without the
+   * other, so both run and both report.
+   *
+   * `usageNotes` is checked by both. It exists so there is somewhere legitimate to write "indoor
+   * use only" — not a way around the rules by writing them one field over.
+   */
   const hits = [
-    ...findProhibitedContent(typeof fields.title === "string" ? fields.title : null),
-    ...findProhibitedContent(typeof fields.description === "string" ? fields.description : null),
+    ...findProhibitedContent(str(fields.title)),
+    ...findProhibitedContent(str(fields.description)),
+    ...findProhibitedContent(str(fields.usageNotes)),
+    ...findOwnPolicyTerms(str(fields.description)),
+    ...findOwnPolicyTerms(str(fields.usageNotes)),
   ];
   if (!hits.length) return;
 
-  // A rule that fires in both the title and the description is one problem, not two.
+  // A rule that fires in two fields is one problem, not two. Both hit kinds carry the same
+  // `{ rule, message }` shape, so the message is read off them directly rather than through
+  // either helper's own formatter — which would only take its own kind.
   const unique = hits.filter((h, i) => hits.findIndex((o) => o.rule === h.rule) === i);
-  throw new AppError(describeHits(unique), HTTP_STATUS.UNPROCESSABLE, {
+  throw new AppError(unique.map((h) => h.message).join(" "), HTTP_STATUS.UNPROCESSABLE, {
     blockedBy: unique.map((h) => h.rule),
   });
 };

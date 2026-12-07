@@ -58,7 +58,12 @@ export const createItemSchema = Joi.object({
   depositAmount: Joi.number().min(0).default(0),
   minRentalDays: Joi.number().integer().min(1).default(1),
   maxRentalDays: Joi.number().integer().min(1).optional(),
-  quantity: Joi.number().integer().min(1).default(1),
+  // Section 5.1: one item per listing. `max(1)` rather than dropping the field, so a client
+  // still sending `quantity: 3` is told why instead of having it silently ignored.
+  quantity: Joi.number().integer().min(1).max(1).default(1).messages({
+    "number.max": "One item per listing — create a separate listing for each item",
+  }),
+  usageNotes: Joi.string().trim().max(1000).optional(),
   currency: Joi.string().default("CAD"),
   location: Joi.object({
     address: Joi.string().optional(),
@@ -94,7 +99,10 @@ export const updateItemSchema = Joi.object({
   depositAmount: Joi.number().min(0).optional(),
   minRentalDays: Joi.number().integer().min(1).optional(),
   maxRentalDays: Joi.number().integer().min(1).optional(),
-  quantity: Joi.number().integer().min(1).optional(),
+  quantity: Joi.number().integer().min(1).max(1).optional().messages({
+    "number.max": "One item per listing — create a separate listing for each item",
+  }),
+  usageNotes: Joi.string().trim().max(1000).optional(),
   location: Joi.object({
     address: Joi.string().optional(),
     city: Joi.string().optional(),

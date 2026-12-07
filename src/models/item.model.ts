@@ -68,7 +68,22 @@ const ItemSchema = new Schema<IItem>(
     depositAmount: { type: Number, default: 0, min: 0 },
     minRentalDays: { type: Number, default: 1, min: 1 },
     maxRentalDays: { type: Number },
-    quantity: { type: Number, default: 1, min: 1 },
+    /**
+     * Section 5.1: **one item per listing.** Kept at 1 by the validator rather than removed — it
+     * is stored on existing documents, nothing reads it, and dropping a field from the schema
+     * makes the data unreadable rather than absent.
+     */
+    quantity: { type: Number, default: 1, min: 1, max: 1 },
+    /**
+     * Section 5.1: *"The owner can write how to use the item (example: 'indoor use only')."*
+     *
+     * A field of its own rather than more description, because the same section forbids the owner
+     * writing their own money, deposit, cancellation or damage terms — and separating "how to use
+     * it" from "what I will charge you" is what makes that line enforceable rather than a request.
+     * Both fields are checked; this one exists so there is somewhere legitimate to put the
+     * guidance the client wants owners to give.
+     */
+    usageNotes: { type: String, trim: true, maxlength: 1000 },
     currency: { type: String, default: "CAD" },
     location: {
       address: { type: String },
