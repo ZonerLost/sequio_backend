@@ -1,6 +1,7 @@
 import { BookingRepository } from "../repository/booking.repository";
 import { ItemRepository } from "../repository/item.repository";
 import { UserModel } from "../models/user.model";
+import { legalService } from "./legal.service";
 import { uploadToS3 } from "../helpers/s3.helper";
 import {
   withSignedBookingPhotos,
@@ -102,6 +103,16 @@ export class BookingService {
         HTTP_STATUS.FORBIDDEN
       );
     }
+
+    /**
+     * Section 6.4, rule 3: the renter ticks the same box when booking.
+     *
+     * Their brief says this one "already exists" — the checkbox does, in the app's checkout
+     * screen, but nothing was ever recorded. A tick nobody stored cannot prove anything in a
+     * dispute, which is the stated reason for the whole requirement. Refuses nobody while
+     * `TERMS_ENFORCEMENT=off`.
+     */
+    await legalService.requireAccepted(renterId);
 
     const item = await itemRepo.findById(data.itemId);
     if (!item) throw new AppError("Item not found", HTTP_STATUS.NOT_FOUND);

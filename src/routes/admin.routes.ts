@@ -9,6 +9,8 @@ import {
   enforcementSchema,
   enforcementReversalSchema,
 } from "../validators/account-action.validator";
+import { publishLegalVersionSchema } from "../validators/legal.validator";
+import { LegalController } from "../controllers/legal.controller";
 import {
   createCategorySchema,
   updateCategorySchema,
@@ -24,6 +26,7 @@ import {
 } from "../validators/catalog.validator";
 
 const router = Router();
+const legalCtrl = new LegalController();
 const ctrl = new AdminController();
 
 const adminGuard = [authenticate, authorize("admin")];
@@ -132,6 +135,21 @@ router.put(
   ctrl.unfreezePayouts.bind(ctrl)
 );
 router.get("/users/:id/actions", ...adminGuard, ctrl.accountActions.bind(ctrl));
+
+// ── Legal documents (section 6.4) ─────────────────────────
+/**
+ * The admin page their section 6.4 asks about: *"can we update the legal documents ourselves,
+ * without you and without a new app version?"* Publishing a version is a database write that
+ * takes effect on the next request. An existing version is never rewritten — see legal.service.
+ */
+router.get("/legal/:slug/versions", ...adminGuard, legalCtrl.versions.bind(legalCtrl));
+router.post(
+  "/legal/:slug/versions",
+  ...adminGuard,
+  validate(publishLegalVersionSchema),
+  legalCtrl.publish.bind(legalCtrl)
+);
+router.get("/users/:id/acceptances", ...adminGuard, legalCtrl.acceptancesForUser.bind(legalCtrl));
 router.put("/users/:id/verify-identity", ...adminGuard, ctrl.verifyIdentity.bind(ctrl));
 /**
  * Confirming an owner's GST/QST registration. A human step: the format is checked in code, but only

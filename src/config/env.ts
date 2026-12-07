@@ -132,6 +132,28 @@ export const ENV = {
     : "off",
 
   /**
+   * Whether accepting the Terms of Use is enforced — section 6.4 of the November 2026 brief.
+   *
+   * Same three settings as `AGE_VERIFICATION` and the same reason for them: **the deployed
+   * Flutter app has no acceptance checkbox.** Requiring acceptance today would refuse every
+   * sign-up and every listing from every installed copy. `off` prompts through
+   * `GET /legal/pending` and refuses nobody; `new_accounts` holds accounts created since
+   * `TERMS_ENFORCED_FROM`; `all` refuses publishing and booking until the current version is
+   * accepted. Never gates signing in. See `legal.service.ts`.
+   */
+  TERMS_ENFORCEMENT: ["off", "new_accounts", "all"].includes(String(process.env.TERMS_ENFORCEMENT))
+    ? String(process.env.TERMS_ENFORCEMENT)
+    : "off",
+
+  /**
+   * The cutoff `new_accounts` uses. An account created before it is prompted, never refused.
+   *
+   * Absent means nobody is held to the requirement even at `new_accounts`, which is the safe
+   * direction: a missing date must not silently enforce against everyone.
+   */
+  TERMS_ENFORCED_FROM: process.env.TERMS_ENFORCED_FROM ?? "",
+
+  /**
    * Geocoding: turning an address into coordinates.
    *
    * Default provider is OpenStreetMap Nominatim, which needs no key and is the same data the

@@ -10,6 +10,7 @@ import {
 import { AddressParts } from "../helpers/geocoding.helper";
 import { findProhibitedContent } from "../helpers/text-filter.helper";
 import { findOwnPolicyTerms } from "../helpers/listing-rules.helper";
+import { legalService } from "./legal.service";
 import {
   LocationViewer,
   withLocationPrivacy,
@@ -179,6 +180,16 @@ export class ItemService {
         HTTP_STATUS.FORBIDDEN
       );
     }
+
+    /**
+     * Section 6.4, rule 2: the owner must accept the Terms before the listing goes online.
+     *
+     * Refuses nobody while `TERMS_ENFORCEMENT=off`, which is the default and the live setting —
+     * the deployed app has no checkbox to tick. Like the age gate, this is on **creating** a
+     * listing and not on editing one: an owner who has not yet accepted a new version must still
+     * be able to correct and pause listings people have already booked.
+     */
+    await legalService.requireAccepted(ownerId);
 
     /**
      * Where the listing belongs, and whether the Prohibited and Restricted Items Policy allows it.
