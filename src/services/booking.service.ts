@@ -2,6 +2,11 @@ import { BookingRepository } from "../repository/booking.repository";
 import { ItemRepository } from "../repository/item.repository";
 import { UserModel } from "../models/user.model";
 import { legalService } from "./legal.service";
+import {
+  residencyStatusOf,
+  RESIDENCY_REFUSAL_MESSAGE,
+  OUTSIDE_QUEBEC_MESSAGE,
+} from "../helpers/residency.helper";
 import { uploadToS3 } from "../helpers/s3.helper";
 import {
   withSignedBookingPhotos,
@@ -113,6 +118,17 @@ export class BookingService {
      * `TERMS_ENFORCEMENT=off`.
      */
     await legalService.requireAccepted(renterId);
+
+    /** Section 6.1, the renter side. Same switch, same default of refusing nobody. */
+    const renterResidency = residencyStatusOf(
+      await UserModel.findById(renterId).select("location.province").lean()
+    );
+    if (renterResidency.blocked) {
+      throw new AppError(
+        renterResidency.needsProvince ? RESIDENCY_REFUSAL_MESSAGE : OUTSIDE_QUEBEC_MESSAGE,
+        HTTP_STATUS.FORBIDDEN
+      );
+    }
 
     const item = await itemRepo.findById(data.itemId);
     if (!item) throw new AppError("Item not found", HTTP_STATUS.NOT_FOUND);

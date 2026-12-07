@@ -154,6 +154,23 @@ export const ENV = {
   TERMS_ENFORCED_FROM: process.env.TERMS_ENFORCED_FROM ?? "",
 
   /**
+   * Whether the Quebec-only rule is enforced — section 6.1 of the November 2026 brief.
+   *
+   * `off` by default, and the probe is why: of 39 accounts, 25 have no province at all, 12 say
+   * "Canada" (a country), one says the United States and **one** says Quebec. A strict check
+   * would admit that one and refuse the other 38, eleven of whom own listings.
+   *
+   * `new_accounts` refuses anybody who has *said* they are outside Quebec, while an account that
+   * has said nothing is prompted. `all` also refuses the silent ones. Never gates signing in.
+   * See `residency.helper.ts`.
+   */
+  RESIDENCY_ENFORCEMENT: ["off", "new_accounts", "all"].includes(
+    String(process.env.RESIDENCY_ENFORCEMENT)
+  )
+    ? String(process.env.RESIDENCY_ENFORCEMENT)
+    : "off",
+
+  /**
    * Geocoding: turning an address into coordinates.
    *
    * Default provider is OpenStreetMap Nominatim, which needs no key and is the same data the

@@ -13,6 +13,7 @@ import { ENV } from "../config/env";
 import { REPORT_REASONS, ReportReason } from "../models/user-report.model";
 import { presenceOf } from "../helpers/presence.helper";
 import { ageStatusOf } from "../helpers/compliance.helper";
+import { residencyStatusOf } from "../helpers/residency.helper";
 
 const userRepo = new UserRepository();
 const otpRepo = new OtpRepository();
@@ -35,7 +36,10 @@ export class UserService {
    * false for all of them.
    */
   private withCompliance(plain: Record<string, unknown>, user: IUser) {
-    return { ...plain, compliance: { age: ageStatusOf(user) } };
+    return {
+      ...plain,
+      compliance: { age: ageStatusOf(user), residency: residencyStatusOf(user) },
+    };
   }
 
   private sanitizeEmail(user: IUser) {

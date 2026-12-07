@@ -12,6 +12,11 @@ import { findProhibitedContent } from "../helpers/text-filter.helper";
 import { findOwnPolicyTerms } from "../helpers/listing-rules.helper";
 import { legalService } from "./legal.service";
 import {
+  residencyStatusOf,
+  RESIDENCY_REFUSAL_MESSAGE,
+  OUTSIDE_QUEBEC_MESSAGE,
+} from "../helpers/residency.helper";
+import {
   LocationViewer,
   withLocationPrivacy,
   withLocationPrivacyAll,
@@ -190,6 +195,18 @@ export class ItemService {
      * be able to correct and pause listings people have already booked.
      */
     await legalService.requireAccepted(ownerId);
+
+    /**
+     * Section 6.1: Atussa is Quebec only. Refuses nobody while `RESIDENCY_ENFORCEMENT=off`,
+     * which is the default — 38 of 39 accounts have no usable province, eleven of them owners.
+     */
+    const ownerResidency = residencyStatusOf(await userRepo.findById(ownerId));
+    if (ownerResidency.blocked) {
+      throw new AppError(
+        ownerResidency.needsProvince ? RESIDENCY_REFUSAL_MESSAGE : OUTSIDE_QUEBEC_MESSAGE,
+        HTTP_STATUS.FORBIDDEN
+      );
+    }
 
     /**
      * Where the listing belongs, and whether the Prohibited and Restricted Items Policy allows it.
