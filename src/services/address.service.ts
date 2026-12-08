@@ -17,12 +17,16 @@ export class AddressService {
       );
     }
 
-    const isFirstAddress = count === 0;
-    const address = await addressRepo.create({
-      ...data,
-      userId: userId as unknown as IAddress["userId"],
-      isDefault: isFirstAddress,
-    });
+    /**
+     * The first address a member adds becomes their default — but the claim goes through the
+     * unique index rather than through this count, because two addresses added at once both see
+     * `count === 0`. If somebody else got there first the address is still created, just not as
+     * the default.
+     */
+    const address = await addressRepo.createClaimingDefault(
+      { ...data, userId: userId as unknown as IAddress["userId"] },
+      count === 0
+    );
 
     return address;
   }
@@ -37,8 +41,22 @@ export class AddressService {
     if (address.userId.toString() !== userId)
       throw new AppError("Forbidden", HTTP_STATUS.FORBIDDEN);
 
-    await addressRepo.setDefault(userId, addressId);
-    return (await addressRepo.findById(addressId))!;
+    /**
+     * Retried, because the unique index refuses a second default rather than silently allowing
+     * one. A loser here has already cleared the other addresses, so the next attempt finds the
+     * slot free — two tries is enough for two racers and three covers a pile-up. Exhausting them
+     * means something is genuinely wrong, and a 409 is more honest than a default that did not
+     * change while the response said it did.
+     */
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (await addressRepo.setDefault(userId, addressId)) {
+        return (await addressRepo.findById(addressId))!;
+      }
+    }
+    throw new AppError(
+      "Could not set the default address, please try again.",
+      HTTP_STATUS.CONFLICT
+    );
   }
 
   async deleteAddress(userId: string, addressId: string): Promise<void> {
@@ -49,7 +67,10 @@ export class AddressService {
 
     await addressRepo.deleteById(addressId);
 
-    // If deleted address was default, promote the most recently created remaining address
+    // If the deleted address was the default, promote the most recently created remaining one.
+    // Best-effort: the address is already gone, and leaving a member with no default is a smaller
+    // problem than failing a delete that has happened. The index makes a double-promotion
+    // impossible, so an unlucky interleave here loses the promotion rather than duplicating it.
     if (address.isDefault) {
       const remaining = await addressRepo.findByUser(userId);
       if (remaining.length > 0) {
