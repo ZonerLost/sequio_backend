@@ -58,7 +58,9 @@ const ItemSchema = new Schema<IItem>(
       category: { type: String, default: null },
       subcategory: { type: String, default: null },
       itemType: { type: String, default: null },
-      source: { type: String, enum: ["owner", "classified", "legacy_map"], default: null },
+      // `admin` is written only by the listing review queue, when a moderator files a listing the
+      // classifier and the legacy map both left unplaced.
+      source: { type: String, enum: ["owner", "classified", "legacy_map", "admin"], default: null },
       classifiedAt: { type: Date, default: null },
     },
     photos: [{ type: String }],

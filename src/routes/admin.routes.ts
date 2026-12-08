@@ -24,6 +24,11 @@ import {
   feedbackQuerySchema,
   reviewFeedbackSchema,
 } from "../validators/catalog.validator";
+import {
+  listingReviewQuerySchema,
+  decideListingReviewSchema,
+  queueListingSchema,
+} from "../validators/listing-review.validator";
 
 const router = Router();
 const legalCtrl = new LegalController();
@@ -224,6 +229,34 @@ router.delete("/catalog/aliases/:id", ...adminGuard, ctrl.deleteAlias.bind(ctrl)
 /** The review queue: what the classifier got wrong, and the terms it had no answer for. */
 router.get("/catalog/feedback", ...adminGuard, validate(feedbackQuerySchema, "query"), ctrl.listClassificationFeedback.bind(ctrl));
 router.put("/catalog/feedback/:id/review", ...adminGuard, validate(reviewFeedbackSchema), ctrl.reviewClassificationFeedback.bind(ctrl));
+
+// ── The listing moderation queue ──────────────────────────
+/**
+ * Section 5 of the November brief leans on this: the title-based prohibited-item block is "a
+ * backstop with a deliberately narrow vocabulary, not the mechanism". These three routes are the
+ * mechanism — the place a human decides about a listing no rule could decide about.
+ *
+ * `/listing-reviews` sits above `/listing-reviews/:id/decide`, which is the right way round here,
+ * but note that neither is a bare `/:id` — adding one below this line would swallow both (DO-NOT #1).
+ */
+router.get(
+  "/listing-reviews",
+  ...adminGuard,
+  validate(listingReviewQuerySchema, "query"),
+  ctrl.listListingReviews.bind(ctrl)
+);
+router.post(
+  "/listing-reviews",
+  ...adminGuard,
+  validate(queueListingSchema),
+  ctrl.queueListingForReview.bind(ctrl)
+);
+router.put(
+  "/listing-reviews/:id/decide",
+  ...adminGuard,
+  validate(decideListingReviewSchema),
+  ctrl.decideListingReview.bind(ctrl)
+);
 
 // ── Payments ──────────────────────────────────────────────
 router.get("/payments", ...adminGuard, validate(querySchema, "query"), ctrl.getPayments.bind(ctrl));

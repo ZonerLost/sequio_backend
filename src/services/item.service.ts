@@ -41,7 +41,9 @@ import {
   taxonomyFilter,
   recordClassificationFeedback,
   ItemTaxonomy,
+  Placement,
 } from "../helpers/catalog-mapping.helper";
+import { listingReviewService } from "./listing-review.service";
 import {
   CategoryModel,
   SubcategoryModel,
@@ -268,6 +270,20 @@ export class ItemService {
       });
     }
 
+    /**
+     * Open a moderation task if this listing needs a human — it was published either with no
+     * taxonomy at all, or pointing at a prohibited type too weakly to refuse outright.
+     *
+     * **The listing is already created and stays visible.** This is a review queue, not
+     * pre-moderation: holding back every listing the classifier cannot place would hide them
+     * silently, which is the failure that hid 10 of 23 active listings the last time a filter was
+     * written against a field most rows did not have.
+     *
+     * Not awaited and guarded, like the feedback write above and for the same reason — an owner
+     * must not fail to publish because a moderation row would not save (DO-NOT #8).
+     */
+    void listingReviewService.enqueueFromPlacement(created, placement).catch(() => {});
+
     return created;
   }
 
@@ -464,6 +480,10 @@ export class ItemService {
      * listing into a prohibited item has to be refused for the same reason creating one is —
      * otherwise the policy is one PUT away from being bypassed.
      */
+    // Hoisted out of the block below so the moderation hook at the end of this method can see it.
+    // Null when nothing that decides placement changed, which is also when there is nothing new
+    // for a reviewer to look at.
+    let replacement: Placement | null = null;
     if (fields.category || fields.title || subcategory || itemType) {
       const current = item.taxonomy as ItemTaxonomy | undefined;
       const placement = await placeInTaxonomy({
@@ -475,6 +495,7 @@ export class ItemService {
       if (!placement.allowed) {
         throw new AppError(placement.reason as string, HTTP_STATUS.UNPROCESSABLE);
       }
+      replacement = placement;
       // Dot paths, never a nested object: assigning `taxonomy` would replace the whole
       // subdocument and drop whatever it is not carrying (DO-NOT #3).
       for (const [k, v] of Object.entries(placement.taxonomy)) update[`taxonomy.${k}`] = v;
@@ -516,6 +537,18 @@ export class ItemService {
       }
     }
     const updated = await itemRepo.updateById(itemId, update);
+
+    /**
+     * An edit can walk a listing into the suspicious band just as a creation can, so the same hook
+     * runs here — otherwise the queue is one PUT away from being bypassed, which is the argument
+     * the text filter and the prohibited-item check in this method are both already making.
+     *
+     * Only when the placement actually changed. The unique partial index is what stops an owner who
+     * saves five times producing five identical tasks; this just avoids asking it to five times.
+     */
+    if (updated && replacement) {
+      void listingReviewService.enqueueFromPlacement(updated, replacement).catch(() => {});
+    }
     return updated!;
   }
 

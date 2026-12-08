@@ -280,7 +280,7 @@ const options: swaggerJsdoc.Options = {
                 source: {
                   type: "string",
                   nullable: true,
-                  enum: ["owner", "classified", "legacy_map"],
+                  enum: ["owner", "classified", "legacy_map", "admin"],
                   description: "Who decided: the owner, the classifier, or the legacy category map.",
                 },
                 classifiedAt: { type: "string", format: "date-time", nullable: true },

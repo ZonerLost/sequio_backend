@@ -1253,6 +1253,126 @@
             },
             "description": "Section 6.4's stated purpose — *\"if there is a dispute, we must be able to prove what the person accepted, and when.\"* Newest first, with the version and the language they read.\n"
           }
+        },
+        {
+          "name": "The listing moderation queue",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/listing-reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "listing-reviews"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "pending",
+                  "description": "Defaults to `pending` — a reviewer opening the screen wants work, not history.",
+                  "disabled": true
+                },
+                {
+                  "key": "reason",
+                  "value": "unplaced",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "1",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Listings that need a human decision, oldest first — a moderation queue is worked front to back, unlike every other list in this API.\n\nFour reasons, each a different question. **`unplaced`**: no taxonomy could be derived, so it needs filing rather than judging (five live listings are in this state and no backfill can place them). **`possible_prohibited`**: the classifier pointed at a prohibited or under-review item type but was ambiguous or below the confidence that refuses a listing outright, so it was published and flagged — refusing on a 0.45 brand match would be a false accusation dressed as policy. **`reported`**: a member used the section 7.6 report button. **`manual`**: an administrator queued it by hand.\n\n**A queued listing stays visible.** This is review, not pre-moderation: holding back every listing the classifier cannot place would hide them silently, which is how a boolean filter once hid 10 of 23 active listings. Nothing here weakens the existing refusals — a declared prohibited item type is still a 422 at creation and never reaches this queue.\n\n`pendingCounts` gives the open total per reason so the screen can badge its tabs, and `reasons` is the list, so the client does not hardcode it.\n"
+          }
+        },
+        {
+          "name": "Queue a listing for review by hand",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itemId\": \"\",\n  \"note\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/listing-reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "listing-reviews"
+              ]
+            },
+            "description": "The override path for the gap no rule closes. The client's alias table is a **search** table and contains no words at all for the three prohibited types, so a listing titled \"Blue car\" matches nothing and reaches nobody, while \"booster seat\" is caught. Broadening the aliases is the wrong fix — \"car\" would refuse car jacks, roof boxes and car vacuums, and a refusal has no override path. A human putting it in the queue is the fix.\n\nAnswers **409** when that listing already has an open `manual` review, so two administrators cannot create duplicate tasks for the same thing.\n"
+          }
+        },
+        {
+          "name": "Decide a listing review",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"approve\",\n  \"note\": \"\",\n  \"itemType\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/listing-reviews/:id/decide",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "listing-reviews",
+                ":id",
+                "decide"
+              ]
+            },
+            "description": "Three outcomes. **`approve`** leaves the listing completely untouched and closes the task. **`refile`** writes the taxonomy an administrator chose — only sensible for an `unplaced` row, and the chosen `itemType` is run through the same placement function the owner's own path uses, so a moderator cannot write a taxonomy that path would have refused. **`remove`** sets `isActive: false`; it is never a delete, because bookings, reviews, chats and the eco ledger all reference listings by id and the catalogue's rule is that nothing is deleted.\n\n**`note` is required in every direction, minimum 10 characters**, including on an approval. Same floor as an account action and for the same reason: a listing taken down with no record is indefensible the moment the owner asks why.\n\nIf a refile names an item type that turns out to be prohibited, the request is **refused with a pointer to `remove`** rather than quietly filing a listing that may not exist — those are different decisions and a reviewer who meant one should not silently get the other.\n\n**A decided review is never reopened.** A second look is a new row, so the history of what was decided survives deciding again — the same rule as account actions and the owner-cancellation review. Deciding is atomic on the pending state, so two administrators who open the same task cannot both act: the second gets a 409 naming the first.\n"
+          }
         }
       ]
     },

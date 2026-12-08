@@ -3,6 +3,7 @@ import { AdminService } from "../services/admin.service";
 import { OwnerCancellationService } from "../services/owner-cancellation.service";
 import { RefundRequestService } from "../services/refund-request.service";
 import { CatalogService } from "../services/catalog.service";
+import { listingReviewService } from "../services/listing-review.service";
 import { sendSuccess, sendCreated } from "../helpers/response.helper";
 
 const adminService = new AdminService();
@@ -493,6 +494,62 @@ export class AdminController {
         req.body.reason ?? "Admin initiated refund"
       );
       sendSuccess(res, "Payment refunded", payment);
+    } catch (err) { next(err); }
+  }
+
+  // ── The listing moderation queue ──────────────────────────
+
+  async listListingReviews(req: Request, res: Response, next: NextFunction) {
+    try {
+      const q = req.query as Record<string, unknown>;
+      const page = Number(q.page) || 1;
+      const limit = Number(q.limit) || 20;
+      const result = await listingReviewService.list({
+        status: q.status as never,
+        reason: q.reason as never,
+        page,
+        limit,
+      });
+      sendSuccess(
+        res,
+        "Listing reviews retrieved",
+        {
+          reviews: result.rows,
+          pendingCounts: result.pendingCounts,
+          reasons: result.reasons,
+        },
+        200,
+        {
+          page,
+          limit,
+          total: result.total,
+          totalPages: Math.ceil(result.total / limit),
+          hasNext: page * limit < result.total,
+          hasPrev: page > 1,
+        }
+      );
+    } catch (err) { next(err); }
+  }
+
+  async queueListingForReview(req: Request, res: Response, next: NextFunction) {
+    try {
+      const review = await listingReviewService.queueManually(
+        String(req.body.itemId),
+        String(req.body.note)
+      );
+      sendCreated(res, "Listing queued for review", review);
+    } catch (err) { next(err); }
+  }
+
+  async decideListingReview(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await listingReviewService.decide(String(req.params.id), {
+        action: req.body.action,
+        note: String(req.body.note),
+        itemType: req.body.itemType,
+        adminId: String(req.user?.userId ?? ""),
+      });
+      sendSuccess(res, "Review decided", result);
     } catch (err) { next(err); }
   }
 

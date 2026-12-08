@@ -15,6 +15,7 @@ import mongoose from "mongoose";
 import { AppError } from "../middleware/error.middleware";
 import { HTTP_STATUS } from "../config/constants";
 import { getId } from "../helpers/id.helper";
+import { listingReviewService } from "./listing-review.service";
 import { ItemModel } from "../models/item.model";
 import { MessageModel } from "../models/chat.model";
 import { ReviewModel } from "../models/review.model";
@@ -125,7 +126,7 @@ export class ReportService {
       );
     }
 
-    return UserReportModel.create({
+    const report = await UserReportModel.create({
       reportedBy: reporterId,
       reportedUser: ownerId,
       target: { kind, id: targetId },
@@ -133,6 +134,26 @@ export class ReportService {
       description: data.description,
       conversationId: data.conversationId ?? conversationId,
     });
+
+    /**
+     * A reported **listing** becomes a moderation task, so the report reaches the screen where a
+     * listing can actually be taken down rather than only the per-member report list.
+     *
+     * The client's own argument for the report buttons is that "people will find ways around the
+     * filter" — a report that cannot be acted on is the thing people route around in silence. Only
+     * `listing` is routed: a reported message, review or profile is about a person, and that is the
+     * account-action queue's business, not this one.
+     *
+     * Guarded and not awaited: the report is already filed, and a reporter must not see an error
+     * for an operation that succeeded (DO-NOT #8).
+     */
+    if (kind === "listing") {
+      void listingReviewService
+        .enqueueReported(targetId, String(report._id))
+        .catch(() => {});
+    }
+
+    return report;
   }
 }
 

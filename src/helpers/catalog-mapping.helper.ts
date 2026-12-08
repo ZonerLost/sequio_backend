@@ -128,7 +128,13 @@ export const taxonomySnapshot = async (): Promise<TaxonomySnapshot> => {
 
 // ── placing a listing ───────────────────────────────────────────────────────────────────────────
 
-export type TaxonomySource = "owner" | "classified" | "legacy_map";
+/**
+ * Where a listing's placement came from. `admin` is the fourth because a moderator filing one of
+ * the unplaceable listings from the review queue is none of the other three — recording it as
+ * `owner` would claim the owner picked it, which is the "field name that is wrong half the time"
+ * mistake that produced the `settlement` payout bug.
+ */
+export type TaxonomySource = "owner" | "classified" | "legacy_map" | "admin";
 
 export interface ItemTaxonomy {
   category: string | null;
