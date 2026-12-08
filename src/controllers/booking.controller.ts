@@ -18,13 +18,14 @@ export class BookingController {
 
   async getQuote(req: Request, res: Response, next: NextFunction) {
     try {
-      const { dailyRate, startDate, endDate, deliveryType, discountCode } = req.body;
-      const quote = bookingService.calculateQuote(
+      const { dailyRate, startDate, endDate, deliveryType, discountCode, itemId } = req.body;
+      const quote = await bookingService.calculateQuote(
         Number(dailyRate),
         new Date(startDate),
         new Date(endDate),
         deliveryType,
-        discountCode
+        discountCode,
+        itemId
       );
       sendSuccess(res, "Quote calculated", quote);
     } catch (err) { next(err); }

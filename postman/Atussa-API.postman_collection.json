@@ -1816,7 +1816,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"dailyRate\": 25,\n  \"startDate\": \"2026-04-01\",\n  \"endDate\": \"2026-04-05\",\n  \"deliveryType\": \"pickup\",\n  \"discountCode\": \"WELCOME10\"\n}",
+              "raw": "{\n  \"itemId\": \"\",\n  \"dailyRate\": 25,\n  \"startDate\": \"2026-04-01\",\n  \"endDate\": \"2026-04-05\",\n  \"deliveryType\": \"pickup\",\n  \"discountCode\": \"WELCOME10\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

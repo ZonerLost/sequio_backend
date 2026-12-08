@@ -91,12 +91,13 @@ export class BookingRepository {
     return BookingModel.findByIdAndUpdate(id, { paymentStatus }, { new: true });
   }
 
-  async hasConflict(
+  /** The filter both the pre-check and the reconcile use, so the two cannot disagree. */
+  private overlapFilter(
     itemId: string,
     startDate: Date,
     endDate: Date,
     excludeBookingId?: string
-  ): Promise<boolean> {
+  ): Record<string, any> {
     const filter: Record<string, any> = {
       item: itemId,
       // Every status in which the item is spoken for. Forgetting a new one here double-books it.
@@ -108,8 +109,56 @@ export class BookingRepository {
     if (excludeBookingId) {
       filter._id = { $ne: new mongoose.Types.ObjectId(excludeBookingId) };
     }
-    const count = await BookingModel.countDocuments(filter);
+    return filter;
+  }
+
+  async hasConflict(
+    itemId: string,
+    startDate: Date,
+    endDate: Date,
+    excludeBookingId?: string
+  ): Promise<boolean> {
+    const count = await BookingModel.countDocuments(
+      this.overlapFilter(itemId, startDate, endDate, excludeBookingId)
+    );
     return count > 0;
+  }
+
+  /**
+   * The ids of every live booking that overlaps this range, excluding one.
+   *
+   * `hasConflict` answers "is this range taken", which is all the pre-check needs. This answers
+   * "taken by **whom**", which is what the post-insert reconcile needs: a booking that lost a race
+   * has to know whether the other one is older than it, and a boolean cannot say that.
+   *
+   * Sorted and projected to ids only — the reconcile compares ObjectIds and reads nothing else.
+   */
+  async findConflictingIds(
+    itemId: string,
+    startDate: Date,
+    endDate: Date,
+    excludeBookingId?: string
+  ): Promise<string[]> {
+    const rows = await BookingModel.find(
+      this.overlapFilter(itemId, startDate, endDate, excludeBookingId),
+      { _id: 1 }
+    )
+      .sort({ _id: 1 })
+      .lean();
+    return rows.map((r) => String(r._id));
+  }
+
+  /**
+   * Removes a booking that lost a creation race.
+   *
+   * A hard delete, which is deliberate and the one exception to this codebase's "nothing is ever
+   * deleted" rule. The row is milliseconds old, was never paid, was never shown to anybody and
+   * nothing references it — it is not a cancelled booking, it is a booking that should never have
+   * existed. Marking it `cancelled` instead would leave the renter looking at a cancellation they
+   * never made, for a rental they never had.
+   */
+  async deleteLostRace(id: string): Promise<void> {
+    await BookingModel.deleteOne({ _id: id, status: "pending", paymentStatus: { $ne: "paid" } });
   }
 
   async addPhotos(

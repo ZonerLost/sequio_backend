@@ -57,9 +57,48 @@ function getId(value: any): string {
   return value.toString();
 }
 
-function calculateDeliveryFee(distanceKm?: number): number {
-  if (!distanceKm) return MIN_DELIVERY_FEE;
-  return Math.max(MIN_DELIVERY_FEE, Math.round(distanceKm * DELIVERY_RATE_PER_KM));
+/**
+ * What delivery costs on a booking.
+ *
+ * **The owner's own `item.deliveryFee` is honoured only when it is actually set**, and that
+ * qualifier is the whole design rather than a defensive habit. Both call sites used to pass nothing
+ * at all, so every delivery was a flat $10 and the listing's `deliveryFee`, `deliveryPricing` tiers
+ * and `deliveryRadius` were ignored — a documented bug. The obvious fix is to read the field, and
+ * the live numbers say it would be a worse bug than the one it fixes:
+ *
+ * | `deliveryOptions.deliveryFee`, measured against production 2026-12-08 | |
+ * |---|---|
+ * | listings | 28 |
+ * | offer delivery | 12 |
+ * | fee **absent** | 14 |
+ * | fee **exactly 0** | 12 |
+ * | fee **above 0** | 2, both $10 |
+ * | have a `deliveryPricing` tier list | 1 |
+ *
+ * **A stored `0` is the schema default, not an owner saying "free".** `deliveryOptions.deliveryFee`
+ * declares `default: 0`, so twelve listings hold a zero nobody typed, and fourteen hold nothing at
+ * all. Reading the field as `?? 0` would make delivery **free on every one of them** while looking
+ * like a tidy-up — absent is unknown, not zero, and here so is the default (DO-NOT #13).
+ *
+ * So a fee **above zero** is taken as the owner's answer and used; absent and zero fall back to the
+ * flat minimum. Today that changes **nothing at all**: the only two listings with a fee both say
+ * $10, which is what the flat fee already charged. It starts mattering by itself the moment an
+ * owner sets something else, with no second deploy and no migration.
+ *
+ * When the app grows a delivery-fee field it must be able to distinguish "free" from "unanswered" —
+ * a nullable field, or an explicit `deliveryIsFree` — or free delivery stays unexpressible.
+ *
+ * `distanceKm` stays supported and is still passed by nobody: per-kilometre delivery needs the
+ * renter's distance from the listing at quote time, and the client has never specified delivery
+ * pricing. That belongs with the pricing phases, not ahead of them.
+ */
+function calculateDeliveryFee(opts?: { ownerFee?: number | null; distanceKm?: number }): number {
+  const ownerFee = opts?.ownerFee;
+  if (typeof ownerFee === "number" && Number.isFinite(ownerFee) && ownerFee > 0) {
+    return Math.round(ownerFee);
+  }
+  if (!opts?.distanceKm) return MIN_DELIVERY_FEE;
+  return Math.max(MIN_DELIVERY_FEE, Math.round(opts.distanceKm * DELIVERY_RATE_PER_KM));
 }
 
 // Pricing lives in one place: src/helpers/pricing.helper.ts. Do not reintroduce a local copy.
@@ -187,7 +226,10 @@ export class BookingService {
     }
 
     const discountPercent = validateDiscountCode(data.discountCode);
-    const deliveryFee = data.deliveryType === "delivery" ? calculateDeliveryFee() : 0;
+    const deliveryFee =
+      data.deliveryType === "delivery"
+        ? calculateDeliveryFee({ ownerFee: item.deliveryOptions?.deliveryFee ?? null })
+        : 0;
     const pricing = calculatePricing(item.dailyRate, totalDays, deliveryFee, discountPercent);
 
     /**
@@ -224,6 +266,53 @@ export class BookingService {
       discountCode: data.discountCode,
       status: "pending",
     });
+
+    /**
+     * **The double-booking fix.** The `hasConflict` check above is a read, and the create below it
+     * is a write, so two requests that arrive together both pass the check and both get a booking —
+     * the item is promised to two renters and the second one pays for something somebody else is
+     * holding. The pre-check is still worth having: it refuses the ordinary case cheaply and with a
+     * clear message. It just cannot be the only thing standing there.
+     *
+     * Why this and not the obvious alternatives:
+     *
+     * - **A transaction does not fix it.** Two transactions can each read "no overlap" and each
+     *   insert a different document; nothing conflicts, so both commit. That is write skew, and
+     *   snapshot isolation permits it. It would need a contrived write to a shared document to
+     *   create a conflict, which is a lock wearing a transaction's clothes.
+     * - **A unique index cannot express it.** The constraint is "no two live bookings whose date
+     *   ranges intersect", and an index key is a value, not a predicate.
+     * - **A per-day claim collection would work** — one row per item-day, unique — but it is a
+     *   second source of truth that has to stay in step with booking status forever. A claim left
+     *   behind blocks an item permanently; a claim dropped too eagerly double-books it. This file
+     *   already argues against keeping a second list of call sites in step.
+     *
+     * So: insert, then look. Every racer runs the same query, sees the same set, and compares
+     * ObjectIds — which are monotonic enough that the smallest is the one that got there first. The
+     * racer that finds an older overlapping booking removes itself and answers 409; the oldest
+     * finds none older and keeps its booking. With three at once, two stand down and exactly one
+     * survives, because all three are comparing against the same ordering rather than against each
+     * other pairwise.
+     *
+     * **This runs before the owner is notified**, so a booking that stands down never tells anybody
+     * it existed. It also catches a genuinely older booking that the pre-check missed to replica
+     * lag, which is the same failure wearing a different hat.
+     */
+    const overlapping = await bookingRepo.findConflictingIds(
+      data.itemId,
+      start,
+      end,
+      booking._id.toString()
+    );
+    const mine = booking._id.toString();
+    const older = overlapping.filter((id) => id < mine);
+    if (older.length) {
+      await bookingRepo.deleteLostRace(mine);
+      throw new AppError(
+        "Item is already booked for the selected dates",
+        HTTP_STATUS.CONFLICT
+      );
+    }
 
     const renter = await UserModel.findById(renterId).select("firstName lastName");
     const renterName = renter ? `${renter.firstName} ${renter.lastName}` : "Someone";
@@ -565,12 +654,13 @@ export class BookingService {
     return withSignedBookingPhotos(updated);
   }
 
-  calculateQuote(
+  async calculateQuote(
     dailyRate: number,
     startDate: Date,
     endDate: Date,
     deliveryType: "pickup" | "delivery",
-    discountCode?: string
+    discountCode?: string,
+    itemId?: string
   ) {
     const totalDays = Math.ceil(
       (new Date(endDate).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24)
@@ -578,7 +668,20 @@ export class BookingService {
     if (totalDays < 1) throw new AppError("Invalid date range", HTTP_STATUS.BAD_REQUEST);
 
     const discountPercent = validateDiscountCode(discountCode);
-    const deliveryFee = deliveryType === "delivery" ? calculateDeliveryFee() : 0;
+
+    /**
+     * Read the owner's delivery fee from the listing when the caller says which listing it is, so
+     * the quote and the booking compute the same number from the same source. The lookup happens
+     * here rather than in the controller because controllers do not touch mongoose, and it is
+     * skipped entirely for a pickup or when no `itemId` was sent — which is every call from the
+     * app today.
+     */
+    const quotedItem =
+      itemId && deliveryType === "delivery" ? await itemRepo.findById(itemId) : null;
+    const deliveryFee =
+      deliveryType === "delivery"
+        ? calculateDeliveryFee({ ownerFee: quotedItem?.deliveryOptions?.deliveryFee ?? null })
+        : 0;
     const pricing = calculatePricing(dailyRate, totalDays, deliveryFee, discountPercent);
 
     // The client renders this behind the "?" next to Atussa Fee; serving it keeps one wording.

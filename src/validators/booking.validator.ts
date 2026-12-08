@@ -5,6 +5,15 @@ import { REFUND_REQUEST_STATUSES } from "../models/refund-request.model";
 // POST /bookings/quote had no validator, so a malformed body produced a 200 with null prices.
 // Deliberately permissive about what the client already sends; it only rejects nonsense.
 export const quoteSchema = Joi.object({
+  /**
+   * Optional, and new. Without it the quote has no idea which listing it is quoting, so it cannot
+   * know the owner's own delivery fee — and a quote the renter was shown that disagrees with what
+   * the booking charges is the exact failure `GET /bookings/:id/cancellation-quote` exists to avoid.
+   *
+   * Optional rather than required because the deployed app does not send it and making it required
+   * would 400 every quote. Nothing changes while it is absent: no listing has a delivery fee yet.
+   */
+  itemId: Joi.string().optional(),
   dailyRate: Joi.number().positive().max(100000).required(),
   startDate: Joi.date().required(),
   endDate: Joi.date().greater(Joi.ref("startDate")).required().messages({

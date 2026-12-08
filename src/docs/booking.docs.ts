@@ -41,6 +41,14 @@
  *             type: object
  *             required: [dailyRate, startDate, endDate, deliveryType]
  *             properties:
+ *               itemId:
+ *                 type: string
+ *                 description: >
+ *                   Optional, and worth sending. Without it the quote does not know which listing
+ *                   it is quoting, so it cannot read that owner's own delivery fee and falls back
+ *                   to the flat $10 — while the booking itself would charge the owner's figure. Send
+ *                   it and the two agree. Nothing changes today, because the only two listings with
+ *                   a delivery fee both say $10.
  *               dailyRate: { type: number, example: 25 }
  *               startDate: { type: string, format: date, example: "2026-04-01" }
  *               endDate: { type: string, format: date, example: "2026-04-05" }
