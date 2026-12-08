@@ -78,11 +78,14 @@ export class AuthService {
       expiresAt: getOTPExpiry(ENV.OTP_EXPIRES_IN_MINUTES),
     });
 
-    console.log(`\n=============================`);
-    console.log(`📧 OTP for ${user.email}: ${otp}`);
-    console.log(`=============================\n`);
-
-    if (ENV.NODE_ENV === "development") return;
+    if (ENV.NODE_ENV === "development") {
+      // Local only. An OTP is a credential: printing it unconditionally put a live code for every
+      // account into CloudWatch, where anyone who can read the logs could verify any email.
+      console.log(`\n=============================`);
+      console.log(`📧 [dev] OTP for ${user.email}: ${otp}`);
+      console.log(`=============================\n`);
+      return;
+    }
 
     try {
       await sendEmail(
@@ -296,9 +299,13 @@ export class AuthService {
       expiresAt: getOTPExpiry(ENV.OTP_EXPIRES_IN_MINUTES),
     });
 
-    console.log(`\n=============================`);
-    console.log(`📱 Phone OTP for ${normalizedPhone}: ${otp}`);
-    console.log(`=============================\n`);
+    if (ENV.NODE_ENV === "development") {
+      // Local only — see the note on the email OTP above. A phone code logged in production is a
+      // live account-takeover path for anyone with log access.
+      console.log(`\n=============================`);
+      console.log(`📱 [dev] Phone OTP for ${normalizedPhone}: ${otp}`);
+      console.log(`=============================\n`);
+    }
 
     if (ENV.NODE_ENV !== "development") {
       try {

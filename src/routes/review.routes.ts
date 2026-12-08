@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { ReviewController } from "../controllers/review.controller";
-import { authenticate } from "../middleware/auth.middleware";
+import { authenticate, authorize } from "../middleware/auth.middleware";
 import { validate } from "../middleware/validate.middleware";
 import { reportHandler } from "../controllers/report.controller";
 import { reportTargetSchema } from "../validators/report.validator";
@@ -14,7 +14,18 @@ router.get("/item/:itemId", validate(reviewQuerySchema, "query"), ctrl.getItemRe
 
 router.use(authenticate);
 
-router.get("/admin/all", validate(reviewQuerySchema, "query"), ctrl.getAllReviews.bind(ctrl)); 
+/**
+ * `authorize("admin")` was missing here, so `authenticate` alone let **any** signed-in member read
+ * every review on the platform — including the ones an administrator reads to moderate. The route
+ * is named `/admin/all` and answered to everybody; nothing in the response said so. Every other
+ * admin route in this repo pairs the two (see `adminGuard` in `admin.routes.ts`).
+ */
+router.get(
+  "/admin/all",
+  authorize("admin"),
+  validate(reviewQuerySchema, "query"),
+  ctrl.getAllReviews.bind(ctrl)
+);
 router.post("/", validate(createReviewSchema), ctrl.submitReview.bind(ctrl));
 /** Section 7.6 — a review is reportable, and 7.7 lets staff remove one. */
 router.post(

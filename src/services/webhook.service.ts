@@ -10,7 +10,18 @@ const BOOST_PRODUCT_IDS = ["boost_7days", "com.ziprental.boost_7days"];
 
 export class WebhookService {
   verifyRevenueCatSignature(authHeader: string | undefined): void {
-    if (!ENV.REVENUECAT_WEBHOOK_SECRET) return; // skip verification in dev if secret not set
+    // Fails CLOSED, like the Stripe webhook. This used to `return` when the secret was unset, which
+    // made the endpoint unauthenticated whenever the variable was missing — and the variable was
+    // absent from `.env.example`, so "missing" was the easy state to land in. `handleRevenueCatEvent`
+    // grants boost credits, so an open webhook is an endpoint that hands out a paid product to
+    // anyone who can POST to it. Verified set on App Runner (2026-12-08) before this was tightened,
+    // so closing it breaks no live purchase.
+    if (!ENV.REVENUECAT_WEBHOOK_SECRET) {
+      throw new AppError(
+        "Webhook verification is not configured",
+        HTTP_STATUS.SERVICE_UNAVAILABLE
+      );
+    }
     if (authHeader !== ENV.REVENUECAT_WEBHOOK_SECRET) {
       throw new AppError("Unauthorized webhook", HTTP_STATUS.UNAUTHORIZED);
     }

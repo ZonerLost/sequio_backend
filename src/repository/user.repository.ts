@@ -42,6 +42,28 @@ export class UserRepository {
     return UserModel.findByIdAndUpdate(id, data, { new: true }).exec();
   }
 
+  /**
+   * Claims one boost credit, atomically. Returns the updated user, or `null` when the account had
+   * none left — which is the caller's signal that somebody else got there first.
+   *
+   * The guard is in the filter, not in a preceding read: `boostCredits: { $gte: 1 }` is evaluated by
+   * Mongo in the same operation as the `$inc`, so two concurrent requests cannot both pass it.
+   * Read-then-write let a member with one credit boost two listings (DO-NOT: contended writes need
+   * an atomic operation).
+   */
+  async claimBoostCredit(id: string): Promise<IUser | null> {
+    return UserModel.findOneAndUpdate(
+      { _id: id, boostCredits: { $gte: 1 } },
+      { $inc: { boostCredits: -1 } },
+      { new: true }
+    ).exec();
+  }
+
+  /** Gives a claimed credit back when the work it was claimed for could not be completed. */
+  async refundBoostCredit(id: string): Promise<void> {
+    await UserModel.findByIdAndUpdate(id, { $inc: { boostCredits: 1 } }).exec();
+  }
+
   async emailExists(email: string): Promise<boolean> {
     const count = await UserModel.countDocuments({ email: email.toLowerCase() });
     return count > 0;

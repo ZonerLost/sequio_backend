@@ -89,9 +89,13 @@ export class UserService {
         expiresAt: getOTPExpiry(ENV.OTP_EXPIRES_IN_MINUTES),
       });
 
-      console.log(`\n=============================`);
-      console.log(`📧 Email link OTP for ${newEmail}: ${otp}`);
-      console.log(`=============================\n`);
+      if (ENV.NODE_ENV === "development") {
+        // Local only. This code changes the address on an account, so logging it in production is
+        // worse than the sign-in OTP: it is an account-takeover path that survives a password reset.
+        console.log(`\n=============================`);
+        console.log(`📧 [dev] Email link OTP for ${newEmail}: ${otp}`);
+        console.log(`=============================\n`);
+      }
 
       if (ENV.NODE_ENV !== "development") {
         try {

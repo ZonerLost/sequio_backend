@@ -637,24 +637,44 @@ export class ItemService {
     if (!item.isActive) throw new AppError("Cannot boost an inactive listing", HTTP_STATUS.BAD_REQUEST);
     if (item.isPaused) throw new AppError("Cannot boost a paused listing", HTTP_STATUS.BAD_REQUEST);
 
-    if (!user || user.boostCredits < 1) {
+    if (!user) {
+      throw new AppError("User not found", HTTP_STATUS.NOT_FOUND);
+    }
+
+    const boostExpiresAt = new Date();
+    boostExpiresAt.setDate(boostExpiresAt.getDate() + BOOST_DURATION_DAYS);
+
+    /**
+     * **The credit is claimed atomically, and the claim is the check.** This used to read
+     * `user.boostCredits < 1` and then `$inc: -1` as two operations, under a comment that claimed
+     * it was atomic. It was not: two taps on a slow connection both passed the read, both
+     * decremented, and a member with **one** credit boosted **two** listings — the balance going
+     * to `-1` and the second boost being free. Same shape as the payment-creation race that the
+     * unique partial index now covers.
+     */
+    const claimed = await userRepo.claimBoostCredit(ownerId);
+    if (!claimed) {
       throw new AppError(
         "No boost credits available. Purchase a boost from the app to continue.",
         HTTP_STATUS.PAYMENT_REQUIRED
       );
     }
 
-    const boostExpiresAt = new Date();
-    boostExpiresAt.setDate(boostExpiresAt.getDate() + BOOST_DURATION_DAYS);
-
-    // Decrement credit and boost atomically
-    await userRepo.updateById(ownerId, { $inc: { boostCredits: -1 } } as any);
-    const updated = await itemRepo.updateById(itemId, {
-      isBoosted: true,
-      boostedAt: new Date(),
-      boostExpiresAt,
-    });
-    return updated!;
+    try {
+      const updated = await itemRepo.updateById(itemId, {
+        isBoosted: true,
+        boostedAt: new Date(),
+        boostExpiresAt,
+      });
+      if (!updated) throw new AppError("Item not found", HTTP_STATUS.NOT_FOUND);
+      return updated;
+    } catch (err) {
+      // The credit is spent the moment it is claimed, so a failed boost must give it back or the
+      // member has paid for nothing. Refunding is best-effort: the boost failing is the error worth
+      // reporting, and a failure here must not replace it with a less useful one.
+      await userRepo.refundBoostCredit(ownerId).catch(() => {});
+      throw err;
+    }
   }
 
   /**
