@@ -313,6 +313,29 @@ works.
 And before the switch, not after: `paid_out` becomes a reachable `paymentStatus`, so the app and the
 admin panel must be told or they will offer Pay Now on a settled booking.
 
+### Correction, 2026-12-09: phases C, D and E are NOT blocked
+
+An earlier note here said Phase C could not start until the client said who sets the security
+deposit and how much. **That was wrong, and the answer had been in their 27 November brief the whole
+time** — `CLIENT_DOCS_REVIEW.md` records it: the deposit returns as a **per-listing, owner-chosen
+amount**, held as a card pre-authorization and never charged upfront. The owner sets it, in
+`item.depositAmount`, which already exists on the model.
+
+The hold-length problem is answered too, by their own §2.3: **warn the owner before he accepts a
+rental longer than a hold can cover, and let him refuse.** That is the single-hold design, specified
+by them rather than chosen by us.
+
+Only two of our questions are genuinely unanswered, and both are edges we raised rather than
+requirements of theirs:
+
+- **Q6(a)** — when an accepted-but-unpaid booking should expire and free the dates. Partly overtaken
+  by §0's 24-hour grace after a *failed* capture, which is built; what is still open is a renter who
+  never attempts payment at all.
+- **Q6(b)** — what marks a rental complete. It matters more than it did, because the owner's payout
+  now hangs off the rental period ending.
+
+Neither blocks the deposit, the late-return rules or the claims process.
+
 ### The four rules are decided and still cannot be turned on
 
 `all` on all four — no check at sign-up, every check at renting or listing, which is where the gates
