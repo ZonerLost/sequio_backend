@@ -5,6 +5,22 @@ import { sendSuccess, sendCreated } from "../helpers/response.helper";
 const paymentService = new PaymentService();
 
 export class PaymentController {
+  /**
+   * Starts saving a card for a booking too far out to hold — section 0's third window.
+   *
+   * Returns a `SetupIntent` client secret and **charges nothing**. `bookingId` is optional: a renter
+   * can add a card from their profile with no booking in hand.
+   */
+  async createCardSetupIntent(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await paymentService.createCardSetupIntent(
+        req.user!.userId,
+        req.body?.bookingId
+      );
+      sendCreated(res, "Card setup started — nothing has been charged", result);
+    } catch (err) { next(err); }
+  }
+
   async createPaymentIntent(req: Request, res: Response, next: NextFunction) {
     try {
       const result = await paymentService.createPaymentIntent(

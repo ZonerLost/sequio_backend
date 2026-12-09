@@ -7,6 +7,63 @@
 
 /**
  * @swagger
+ * /payments/setup-card:
+ *   post:
+ *     tags: [Payments]
+ *     summary: Save a card for a booking too far out to hold
+ *     description: >
+ *       Section 0's third charge window. A booking made more than 7 days before it starts cannot be
+ *       held — a card authorization lasts about a week — so the card is **saved** now and charged 48
+ *       hours before the rental.
+ *
+ *
+ *       **Nothing is charged by this call.** It returns a Stripe `SetupIntent` client secret for the
+ *       app to confirm with Stripe's SDK; `chargedNow` is always false and is there so the UI cannot
+ *       accidentally tell the renter they have paid. What the renter is agreeing to is being charged
+ *       48 hours before their rental, which is a different sentence from "you will be charged now"
+ *       and only the app can say it.
+ *
+ *
+ *       The saved card becomes usable when Stripe sends `setup_intent.succeeded`, which is the only
+ *       place the payment method id arrives. The card's brand and last four digits are read back
+ *       from Stripe rather than taken from the client — `POST /payments/methods` trusted whatever
+ *       the app sent for those, which is why rows written that way hold a label and cannot be
+ *       charged at all.
+ *
+ *
+ *       `bookingId` is optional: a renter can add a card from their profile with no booking in hand.
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               bookingId:
+ *                 type: string
+ *                 description: Optional. Recorded on the SetupIntent so a saved card can be traced to the booking it was saved for.
+ *     responses:
+ *       201:
+ *         description: Setup started. Confirm `clientSecret` with Stripe's SDK; nothing has been charged.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     clientSecret: { type: string }
+ *                     setupIntentId: { type: string }
+ *                     customerId: { type: string }
+ *                     chargedNow: { type: boolean, example: false }
+ *       503:
+ *         description: Stripe is not configured on this server.
+ */
+
+/**
+ * @swagger
  * /payments/create-intent:
  *   post:
  *     summary: Create a Stripe PaymentIntent for an accepted booking

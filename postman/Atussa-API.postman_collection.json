@@ -4264,6 +4264,42 @@
       "name": "Payments",
       "item": [
         {
+          "name": "Save a card for a booking too far out to hold",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookingId\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/payments/setup-card",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "setup-card"
+              ]
+            },
+            "description": "Section 0's third charge window. A booking made more than 7 days before it starts cannot be held — a card authorization lasts about a week — so the card is **saved** now and charged 48 hours before the rental.\n\n**Nothing is charged by this call.** It returns a Stripe `SetupIntent` client secret for the app to confirm with Stripe's SDK; `chargedNow` is always false and is there so the UI cannot accidentally tell the renter they have paid. What the renter is agreeing to is being charged 48 hours before their rental, which is a different sentence from \"you will be charged now\" and only the app can say it.\n\nThe saved card becomes usable when Stripe sends `setup_intent.succeeded`, which is the only place the payment method id arrives. The card's brand and last four digits are read back from Stripe rather than taken from the client — `POST /payments/methods` trusted whatever the app sent for those, which is why rows written that way hold a label and cannot be charged at all.\n\n`bookingId` is optional: a renter can add a card from their profile with no booking in hand.\n"
+          }
+        },
+        {
           "name": "Create a Stripe PaymentIntent for an accepted booking",
           "request": {
             "method": "POST",

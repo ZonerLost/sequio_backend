@@ -65,6 +65,11 @@ export interface IUser extends Document {
   payoutsFrozenAt?: Date;
   lastLoginAt?: Date;
   fcmToken?: string;
+  /**
+   * The renter's Stripe Customer id, which a saved card attaches to. An id and nothing else —
+   * the card never reaches this database. Created lazily when a renter first saves one.
+   */
+  stripeCustomerId?: string;
   /** Stripe Connect status. Holds no bank details — those stay with Stripe. */
   stripeAccount?: {
     id?: string;

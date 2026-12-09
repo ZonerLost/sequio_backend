@@ -154,6 +154,18 @@ const UserSchema = new Schema<IUser>(
     ownerSuspendedAt: { type: Date },
     lastLoginAt: { type: Date },
     fcmToken: { type: String },
+    /**
+     * The renter's Stripe Customer, which is what a saved card is attached to.
+     *
+     * Needed for section 0's third window: a booking more than 7 days out saves the card now and
+     * charges it at −48h, and charging a card with nobody present requires both a customer and a
+     * payment method that Stripe holds. **An id and nothing else** — the card itself never reaches
+     * this database, the same rule as `stripeAccount` and `identityVerification`.
+     *
+     * Created lazily, the first time a renter needs to save a card. Creating one for all 39
+     * accounts up front would make rows at Stripe for people who never rent anything.
+     */
+    stripeCustomerId: { type: String },
     // Stripe Connect. Status only: the account number and every KYC document live at Stripe, so a
     // breach of this database exposes nothing that could move money. Never add raw bank fields here.
     stripeAccount: {

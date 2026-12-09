@@ -2,11 +2,13 @@ import { PaymentModel } from "../../models/payment.model";
 import { BookingModel } from "../../models/booking.model";
 import {
   capturePaymentIntent,
+  createPaymentIntent,
   getPaymentIntent,
   stripeConfigured,
 } from "../../helpers/stripe.helper";
 import { recordMoneyEvent } from "../../helpers/money-event.helper";
 import { ItemModel } from "../../models/item.model";
+import { UserModel } from "../../models/user.model";
 import { notifyCaptureFailed } from "../../helpers/notification.triggers";
 import { logger } from "../../config/logger";
 import { ScheduledJob, JobResult } from "../scheduler";
@@ -77,6 +79,7 @@ const captureDuePayments = async (): Promise<JobResult> => {
     alreadyCaptured: 0,
     alreadyClaimed: 0,
     graceStarted: 0,
+    savedCardCharged: 0,
     declined: 0,
     expired: 0,
     bookingGone: 0,
@@ -96,7 +99,10 @@ const captureDuePayments = async (): Promise<JobResult> => {
     status: "pending",
     capturedAt: { $exists: false },
   })
-    .select("booking payer amount currency stripePaymentIntentId captureDueAt captureAttempts chargeModel")
+    .select(
+      "booking payer payee amount currency stripePaymentIntentId captureDueAt captureAttempts " +
+        "chargeModel savedCardCharge chargePaymentMethodId"
+    )
     .limit(200)
     .lean();
 
@@ -118,12 +124,28 @@ const captureDuePayments = async (): Promise<JobResult> => {
       continue;
     }
 
-    if (!row.stripePaymentIntentId) {
-      // Nothing to capture: the row was never taken as far as an intent. Not an error, but it must
-      // not be counted as a success either.
+    const savedCard = Boolean(row.savedCardCharge);
+
+    if (!row.stripePaymentIntentId && !savedCard) {
+      // Nothing to capture and no stored card to charge: the row was never taken as far as an
+      // intent. Not an error, but it must not be counted as a success either.
       counts.declined += 1;
       continue;
     }
+
+    /**
+     * Section 0's **third** window arrives here too, by a different route.
+     *
+     * A booking more than 7 days out could not be held — an authorization dies in about a week — so
+     * its card was *saved* instead and there is no intent to capture. Those rows carry
+     * `savedCardCharge: true`, and the work is to create a charge now against the stored card with
+     * the renter not present, rather than to capture something already authorized.
+     *
+     * **An off-session decline is ordinary, not exceptional.** A card saved three weeks ago may have
+     * expired or been replaced, and a bank may demand authentication nobody can give it — Stripe
+     * answers `authentication_required`. That lands in the same `catch` as a declined capture and
+     * starts the same 24-hour grace, which is exactly why that path was built first.
+     */
 
     /**
      * The booking still has to want this money. A booking cancelled between the authorization and
@@ -165,8 +187,127 @@ const captureDuePayments = async (): Promise<JobResult> => {
     const releaseClaim = async () =>
       PaymentModel.updateOne({ _id: row._id }, { $set: { captureInitiatedAt: null } });
 
+    /**
+     * Section 0's **third** window arrives by a different route. A booking more than 7 days out
+     * could not be held — an authorization dies in about a week — so its card was *saved* and there
+     * is nothing to capture. The work here is to create a charge now, against the stored card, with
+     * the renter not present.
+     *
+     * **An off-session decline is ordinary, not exceptional.** A card saved three weeks ago may have
+     * expired or been replaced, and a bank may demand authentication nobody can give it: Stripe
+     * answers `authentication_required`. That lands in the same `catch` as a declined capture and
+     * starts the same 24-hour grace, which is why that path was built before this one.
+     */
+    if (savedCard) {
+      try {
+        const payer = await UserModel.findById(row.payer).select("stripeCustomerId").lean();
+        const methodId = row.chargePaymentMethodId;
+        if (!payer?.stripeCustomerId || !methodId) {
+          await PaymentModel.updateOne(
+            { _id: row._id },
+            {
+              $set: {
+                captureError: "no saved card to charge",
+                captureInitiatedAt: null,
+              },
+            }
+          );
+          counts.declined += 1;
+          continue;
+        }
+
+        const charged = await createPaymentIntent({
+          amount: Math.round((row.amount ?? 0) * 100),
+          currency: String(row.currency ?? "cad").toLowerCase(),
+          customerId: payer.stripeCustomerId,
+          paymentMethodId: methodId,
+          offSession: true,
+          confirm: true,
+          transferGroup: String(row.booking),
+          metadata: {
+            bookingId: String(row.booking),
+            payerId: String(row.payer),
+            chargeModel: String(row.chargeModel ?? "platform"),
+            window: "save_card",
+          },
+          // Keyed on the row, not the attempt: a retry must replay rather than charge again.
+          idempotencyKey: `offsession-${String(row._id)}`,
+        });
+
+        if (charged.status !== "succeeded") {
+          /**
+           * `requires_action` is the SCA case: the bank wants the cardholder to approve, and they
+           * are not here. Recorded as a failure so the 24-hour grace starts and the renter is asked
+           * to come back — treating it as a success would mark a booking paid that is not.
+           */
+          throw new Error(`off-session charge is ${charged.status}`);
+        }
+
+        const cents = Math.round((row.amount ?? 0) * 100);
+        await PaymentModel.updateOne(
+          { _id: row._id },
+          {
+            $set: {
+              status: "completed",
+              capturedAt: new Date(),
+              stripePaymentIntentId: charged.id,
+              stripeChargeId:
+                (charged as unknown as { latest_charge?: string }).latest_charge ?? undefined,
+            },
+            $unset: { captureError: "" },
+          }
+        );
+        await BookingModel.updateOne({ _id: row.booking }, { $set: { paymentStatus: "paid" } });
+        await recordMoneyEvent({
+          bookingId: row.booking,
+          paymentId: row._id,
+          type: "charge",
+          balanceEffect: "in",
+          amountCents: cents,
+          currency: String(row.currency ?? "CAD"),
+          component: "rental",
+          actor: { kind: "system" },
+          stripeId: charged.id,
+          idempotencyKey: `offsession-${String(row._id)}`,
+          reason: "Saved-card charge, 48h before the rental (section 0, third window)",
+        });
+
+        counts.captured += 1;
+        counts.capturedCents += cents;
+        counts.savedCardCharged += 1;
+        continue;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        await PaymentModel.updateOne(
+          { _id: row._id },
+          { $set: { captureError: message.slice(0, 300), captureInitiatedAt: null } }
+        );
+        const started = await PaymentModel.updateOne(
+          {
+            _id: row._id,
+            $or: [{ captureGraceUntil: null }, { captureGraceUntil: { $exists: false } }],
+          },
+          { $set: { captureGraceUntil: new Date(Date.now() + GRACE_HOURS * 3_600_000) } }
+        );
+        if (started.modifiedCount > 0) {
+          counts.graceStarted += 1;
+          const item = await ItemModel.findById(bookingItemId).select("title").lean();
+          notifyCaptureFailed(
+            String(row.payer),
+            item?.title ?? "your booking",
+            String(row.booking)
+          ).catch(() => {});
+        }
+        logger.error(
+          `[capture-due-payments] off-session charge failed for payment ${id}: ${message}`
+        );
+        counts.declined += 1;
+        continue;
+      }
+    }
+
     try {
-      const intent = await getPaymentIntent(row.stripePaymentIntentId);
+      const intent = await getPaymentIntent(row.stripePaymentIntentId as string);
 
       if (intent.status === "succeeded") {
         // Already taken — the capture landed and this process did not hear about it, or a webhook
@@ -210,7 +351,7 @@ const captureDuePayments = async (): Promise<JobResult> => {
         continue;
       }
 
-      const captured = await capturePaymentIntent(row.stripePaymentIntentId);
+      const captured = await capturePaymentIntent(row.stripePaymentIntentId as string);
       const cents = Math.round((row.amount ?? 0) * 100);
 
       await PaymentModel.updateOne(

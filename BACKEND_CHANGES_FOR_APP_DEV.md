@@ -1136,7 +1136,79 @@ that figure is computed in the app rather than read from the API, it is now wron
 
 ---
 
+## 18. When the renter is charged has changed — three windows, and one needs a screen from you
+
+Section 0 replaced "charge at booking" with three windows. Two are **live**. The third is built on
+the backend and waiting on you.
+
+| Booking made | What happens | Your side |
+|---|---|---|
+| under 48h before the start | charged immediately | nothing changes |
+| 48h to 7 days | card **held** now, charged 48h before the rental | show the right sentence |
+| more than 7 days | card **saved** now, charged 48h before the rental | **needs a new screen** |
+
+### 18a. `POST /payments/create-intent` now tells you which window it is
+
+Three new fields on the response:
+
+```jsonc
+{
+  "clientSecret": "pi_...",
+  "chargeWindow": "authorize_then_capture",  // or "immediate" or "save_card"
+  "capturesAt": "2027-06-05T13:00:00.000Z",  // null when charged now
+  "authorizationOnly": true                   // true = held, not taken
+}
+```
+
+**`authorizationOnly` is the one that matters to the renter.** "You will be charged $132.22" and
+"we will hold $132.22 and take it on 5 June" are different sentences, and only you can say them. A
+renter who sees a hold on their statement and was told they were charged will contact support.
+
+### 18b. The saved-card window needs a screen — `POST /payments/setup-card`
+
+For a booking more than 7 days out, a card **hold cannot be used**: an authorization lasts about a
+week and the rental is further away than that. So the card is saved instead.
+
+1. `POST /payments/setup-card` with an optional `{ bookingId }`. It returns a `SetupIntent`
+   `clientSecret` and **charges nothing** — `chargedNow` is always `false`.
+2. Confirm that client secret with Stripe's SDK (`confirmSetupIntent`, not `confirmPayment`).
+3. That is it. The backend charges the card 48 hours before the rental.
+
+**Until this screen ships, a booking more than 7 days out is charged at booking time**, as it always
+was. Nothing breaks; the renter just pays earlier than the client intends.
+
+Tell the renter what they are agreeing to: their card is being saved and will be charged 48 hours
+before the rental starts. Not now.
+
+### 18c. `POST /payments/methods` does not do what its name suggests
+
+It stores `last4`, `brand` and an expiry **that you send**, with no Stripe involvement at all. Those
+rows are labels: nothing verifies them and nothing can charge them. If you have been treating them
+as saved cards, they are not.
+
+A real saved card comes only from the `setup-card` flow above. `GET /payments/methods` returns both
+kinds; the chargeable ones are the ones with a `stripePaymentMethodId`.
+
+### 18d. A declined charge gives the renter 24 hours
+
+If the card fails 48 hours before the rental — expired, replaced, or the bank wants authentication
+nobody can give it — the renter gets a `payment_failed` notification and **24 hours** to fix it.
+After that the booking is cancelled automatically, the hold is released, and it does **not** count
+against the owner.
+
+So a booking can now move to `cancelled` with `paymentStatus: "failed"` without anybody touching it.
+If your UI assumes a cancellation was somebody's decision, that assumption is now wrong.
+
+---
+
 ## Checklist
+
+**Needed for the new charge windows** (§18)
+
+- [ ] Show the right sentence from `authorizationOnly` — held vs charged
+- [ ] New screen: `POST /payments/setup-card`, confirm with `confirmSetupIntent`
+- [ ] Stop treating `POST /payments/methods` rows as chargeable cards
+- [ ] Handle a booking that cancelled itself for non-payment
 
 **Breaks today if unfixed** (§17)
 

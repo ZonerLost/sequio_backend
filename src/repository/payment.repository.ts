@@ -105,6 +105,32 @@ export class PaymentRepository {
     return SavedPaymentMethodModel.findOne({ _id: id, user: userId });
   }
 
+  /**
+   * Looks a saved card up by the id Stripe knows it by, which is how a replayed
+   * `setup_intent.succeeded` webhook is recognised as one already recorded. Stripe replays, so
+   * without this a renter would collect the same card several times.
+   */
+  async findMethodByStripeId(stripePaymentMethodId: string): Promise<ISavedPaymentMethod | null> {
+    return SavedPaymentMethodModel.findOne({ stripePaymentMethodId });
+  }
+
+  /**
+   * The card to charge off-session at −48h: the renter's default if it is chargeable, otherwise the
+   * most recent one that is.
+   *
+   * **`stripePaymentMethodId` must exist**, which is what excludes every row written before section
+   * 0's third window — those hold only a label and cannot be charged (DO-NOT #13: absent is
+   * unknown, not false). A default that is decorative must not shadow a real card behind it.
+   */
+  async findChargeableMethod(userId: string): Promise<ISavedPaymentMethod | null> {
+    return SavedPaymentMethodModel.findOne({
+      user: userId,
+      stripePaymentMethodId: { $exists: true, $ne: null },
+    })
+      .sort({ isDefault: -1, createdAt: -1 })
+      .exec();
+  }
+
   /** Returns the deleted document so the caller can 404, and the promoted default if one was needed. */
   async deleteMethod(
     id: string,

@@ -34,6 +34,10 @@ import {
   getPaymentIntent,
   stripeConfigured,
   StripePaymentIntent,
+  createCustomer,
+  createSetupIntent,
+  getSetupIntent,
+  getPaymentMethod,
 } from "../helpers/stripe.helper";
 import { logger } from "../config/logger";
 import mongoose from "mongoose";
@@ -626,6 +630,107 @@ export class PaymentService {
     if (!isParty) throw new AppError("Access denied", HTTP_STATUS.FORBIDDEN);
 
     return payment;
+  }
+
+  /**
+   * The renter's Stripe Customer, created on first need.
+   *
+   * Lazy rather than at sign-up: a customer row at Stripe for every one of 39 accounts, most of
+   * whom never rent anything, is clutter at a third party we would then have to keep in step.
+   *
+   * **Keyed idempotently on the user id**, so two taps on "save a card" cannot leave one person
+   * with two customers — which would quietly split their saved cards into two sets, one of which
+   * the charge path would never find.
+   */
+  private async ensureStripeCustomer(userId: string): Promise<string> {
+    const user = await userRepo.findById(userId);
+    if (!user) throw new AppError("User not found", HTTP_STATUS.NOT_FOUND);
+    if (user.stripeCustomerId) return user.stripeCustomerId;
+
+    const customer = await createCustomer({ email: user.email, userId });
+    await userRepo.updateById(userId, { stripeCustomerId: customer.id } as never);
+    return customer.id;
+  }
+
+  /**
+   * Starts saving a card, for a booking too far out to hold — section 0's third window.
+   *
+   * Returns a `SetupIntent` client secret. The app confirms it with Stripe's SDK, Stripe keeps the
+   * card, and `setup_intent.succeeded` arrives by webhook with the payment method id — which is the
+   * first thing in this codebase that makes a "saved card" chargeable rather than decorative.
+   *
+   * **Nothing is charged here**, and the distinction matters to the renter: they are agreeing to be
+   * charged 48 hours before their rental, not now.
+   */
+  async createCardSetupIntent(userId: string, bookingId?: string) {
+    if (!stripeConfigured()) {
+      throw new AppError(
+        "Payment processing is not configured on this server yet",
+        HTTP_STATUS.SERVICE_UNAVAILABLE
+      );
+    }
+
+    const customerId = await this.ensureStripeCustomer(userId);
+    const intent = await createSetupIntent({
+      customerId,
+      metadata: { userId, ...(bookingId ? { bookingId } : {}) },
+      // Per user and booking: a renter re-opening the screen should get the same intent back rather
+      // than leaving a trail of abandoned ones at Stripe.
+      idempotencyKey: `si-${userId}-${bookingId ?? "standalone"}`,
+    });
+
+    return {
+      clientSecret: intent.client_secret,
+      setupIntentId: intent.id,
+      customerId,
+      /** Nothing has been charged. The app must say so, or a renter will think it has. */
+      chargedNow: false,
+    };
+  }
+
+  /**
+   * Records a card Stripe has just saved. Called from the `setup_intent.succeeded` webhook.
+   *
+   * Idempotent on the Stripe payment method id, because a replayed webhook must not give somebody
+   * the same card twice — and Stripe replays. Returns false when there was nothing to record, so
+   * the webhook can answer 200 either way rather than inviting a retry loop.
+   */
+  async recordSavedCard(setupIntentId: string): Promise<boolean> {
+    if (!stripeConfigured()) return false;
+
+    const intent = await getSetupIntent(setupIntentId);
+    const userId = intent.metadata?.userId;
+    const methodId = intent.payment_method;
+    if (intent.status !== "succeeded" || !userId || !methodId) return false;
+
+    const existing = await paymentRepo.findMethodByStripeId(methodId);
+    if (existing) return false;
+
+    /**
+     * The card's own details are **read from Stripe**, not taken from the client. The old
+     * `savePaymentMethod` trusted whatever the app sent for `last4` and `brand`, which is how a
+     * saved card came to be a label rather than a card.
+     */
+    const method = await getPaymentMethod(methodId);
+    const card = method.card;
+
+    await paymentRepo.saveMethod({
+      user: new mongoose.Types.ObjectId(userId),
+      type: "credit_card",
+      label: card ? `${card.brand ?? "Card"} •••• ${card.last4 ?? ""}`.trim() : "Saved card",
+      stripePaymentMethodId: methodId,
+      ...(card
+        ? {
+            card: {
+              last4: String(card.last4 ?? ""),
+              brand: String(card.brand ?? ""),
+              expiryMonth: Number(card.exp_month ?? 0),
+              expiryYear: Number(card.exp_year ?? 0),
+            },
+          }
+        : {}),
+    } as never);
+    return true;
   }
 
   async savePaymentMethod(

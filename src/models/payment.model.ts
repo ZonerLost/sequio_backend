@@ -27,6 +27,18 @@ export interface IPaymentMethodCard {
 export interface ISavedPaymentMethod extends Document {
   _id: mongoose.Types.ObjectId;
   user: mongoose.Types.ObjectId;
+  /**
+   * The Stripe payment method this row actually refers to.
+   *
+   * **Without this a saved card is decorative.** Until section 0's third window needed one, this
+   * collection held only `last4`, `brand` and an expiry — strings the client supplied, that nothing
+   * verified and that could not be charged. A renter "saving a card" saved a label. Charging one at
+   * −48h with nobody present needs the id Stripe knows it by, plus the customer it is attached to.
+   *
+   * Optional, because every row written before this has no id and never will. Absent means
+   * display-only (DO-NOT #13: absent is unknown, not false) — check it before trying to charge.
+   */
+  stripePaymentMethodId?: string;
   type: PaymentMethod;
   label: string;
   card?: IPaymentMethodCard;
@@ -104,6 +116,17 @@ export interface IPayment extends Document {
    * match and both proceed.
    */
   captureInitiatedAt?: Date | null;
+  /**
+   * True when this row is section 0's **third** window: a booking too far out to hold, whose card
+   * was saved instead and is charged off-session at −48h.
+   *
+   * It is an explicit flag rather than "has a `captureDueAt` and no intent", because a row can lack
+   * an intent for other reasons — an abandoned attempt, a failure before Stripe was reached — and
+   * none of those should be charged against a stored card by a background job.
+   */
+  savedCardCharge?: boolean;
+  /** The stored card this row will be charged against. Only set for `savedCardCharge`. */
+  chargePaymentMethodId?: string;
   /** When Stripe confirmed the hold. Absent on an ordinary immediate charge. */
   authorizedAt?: Date;
   /** When the capture job should take the money: the rental start minus 48 hours. */
@@ -154,6 +177,7 @@ const SavedPaymentMethodSchema = new Schema<ISavedPaymentMethod>(
       required: true,
     },
     label: { type: String, required: true },
+    stripePaymentMethodId: { type: String },
     card: {
       last4: String,
       brand: String,
@@ -203,6 +227,8 @@ const PaymentSchema = new Schema<IPayment>(
     payoutAt: { type: Date },
     payoutError: { type: String },
     payoutAttempts: { type: Number, default: 0 },
+    savedCardCharge: { type: Boolean },
+    chargePaymentMethodId: { type: String },
     captureInitiatedAt: { type: Date, default: null },
     authorizedAt: { type: Date },
     captureDueAt: { type: Date },

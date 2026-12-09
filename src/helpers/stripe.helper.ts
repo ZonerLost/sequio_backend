@@ -418,6 +418,26 @@ export const createPaymentIntent = async (params: {
    * future booking: a hold taken a month ahead is dead long before anybody captures it.
    */
   captureMethod?: "automatic" | "manual";
+  /**
+   * ## Charging a saved card with nobody present — section 0's third window
+   *
+   * All four go together, and leaving any one out fails in a different way:
+   *
+   * - `customerId` and `paymentMethodId` say which stored card to use.
+   * - `offSession: true` tells Stripe the cardholder is not here. Without it Stripe assumes it can
+   *   ask them to authenticate, and the charge sits at `requires_action` forever.
+   * - `confirm: true` charges it now rather than returning something for a client to confirm.
+   *
+   * **A declined off-session charge is normal, not exceptional.** A card saved three weeks ago may
+   * have expired, been replaced, or the bank may insist on authentication it cannot get — Stripe
+   * answers `authentication_required`, which means the renter has to come back and approve it. That
+   * is what the 24-hour grace in `capture-due-payments` exists to catch, and it is why this path
+   * must never be treated as a charge that simply works.
+   */
+  customerId?: string;
+  paymentMethodId?: string;
+  offSession?: boolean;
+  confirm?: boolean;
   metadata?: Record<string, string>;
   idempotencyKey?: string;
 }): Promise<StripePaymentIntent> => {
@@ -430,6 +450,11 @@ export const createPaymentIntent = async (params: {
   // Only sent when manual: passing `automatic` explicitly is the same as Stripe's default, and a
   // request body that differs from the one every existing charge sends is a difference to explain.
   if (params.captureMethod === "manual") payload.capture_method = "manual";
+
+  if (params.customerId) payload.customer = params.customerId;
+  if (params.paymentMethodId) payload.payment_method = params.paymentMethodId;
+  if (params.offSession) payload.off_session = "true";
+  if (params.confirm) payload.confirm = "true";
 
   if (params.transferGroup) payload.transfer_group = params.transferGroup;
 
@@ -477,6 +502,96 @@ export const capturePaymentIntent = async (
     idempotencyKey ?? `capture-${paymentIntentId}`
   );
 };
+
+/**
+ * A Stripe Customer, which is what a saved card is attached to.
+ *
+ * **Only an email and a reference go to Stripe** — no name, no phone, nothing a breach of this
+ * database would not already expose. `metadata.userId` is how a webhook finds its way back here,
+ * and it is the only thing needed for that.
+ */
+export const createCustomer = async (params: {
+  email?: string;
+  userId: string;
+}): Promise<{ id: string }> => {
+  return stripeRequest<{ id: string }>(
+    "POST",
+    "/customers",
+    {
+      ...(params.email ? { email: params.email } : {}),
+      metadata: { userId: params.userId },
+    },
+    // Keyed on the user, so a double tap cannot make two customers for one person — the same
+    // reasoning as `connect-account-<userId>` on the Connect side.
+    `customer-${params.userId}`
+  );
+};
+
+/**
+ * Starts the flow that saves a card **without charging it** — section 0's third window.
+ *
+ * A `SetupIntent` is not an authorization and that distinction is the whole reason this exists: an
+ * authorization dies in about 7 days, so a booking a month out cannot be held. This collects the
+ * card now, Stripe keeps it, and `off_session` charging takes the money at −48h.
+ *
+ * `usage: "off_session"` is what tells Stripe the card will later be charged with nobody present.
+ * Omitting it produces a payment method that many banks then decline at charge time, which would
+ * look like a card problem rather than a missing parameter.
+ */
+export const createSetupIntent = async (params: {
+  customerId: string;
+  metadata?: Record<string, string>;
+  idempotencyKey?: string;
+}): Promise<StripeSetupIntent> => {
+  return stripeRequest<StripeSetupIntent>(
+    "POST",
+    "/setup_intents",
+    {
+      customer: params.customerId,
+      payment_method_types: ["card"],
+      usage: "off_session",
+      ...(params.metadata ? { metadata: params.metadata } : {}),
+    },
+    params.idempotencyKey
+  );
+};
+
+export const getSetupIntent = async (id: string): Promise<StripeSetupIntent> => {
+  return stripeRequest<StripeSetupIntent>("GET", `/setup_intents/${id}`);
+};
+
+export interface StripePaymentMethod {
+  id: string;
+  object: string;
+  type: string;
+  card?: {
+    brand?: string;
+    last4?: string;
+    exp_month?: number;
+    exp_year?: number;
+  };
+}
+
+/**
+ * The card's own details, **read from Stripe rather than taken from the client**.
+ *
+ * `savePaymentMethod` used to store whatever `last4` and `brand` the app sent, which nothing
+ * verified — a renter could have been shown "Visa ••••4242" for a card that was neither. Reading
+ * them back from the id Stripe issued is the only version that is true.
+ */
+export const getPaymentMethod = async (id: string): Promise<StripePaymentMethod> => {
+  return stripeRequest<StripePaymentMethod>("GET", `/payment_methods/${id}`);
+};
+
+export interface StripeSetupIntent {
+  id: string;
+  object: string;
+  status: string;
+  client_secret?: string;
+  customer?: string;
+  payment_method?: string;
+  metadata?: Record<string, string>;
+}
 
 /**
  * Releases an authorization without taking the money.

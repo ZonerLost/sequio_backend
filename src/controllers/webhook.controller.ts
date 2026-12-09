@@ -35,6 +35,17 @@ export class WebhookController {
         logger.info("Stripe account.updated processed", { accountId: (event.data.object as StripeConnectAccount).id, applied });
       } else if (event.type === "payment_intent.succeeded") {
         await paymentService.handlePaymentIntentSucceeded(event.data.object as StripePaymentIntent);
+      } else if (event.type === "setup_intent.succeeded") {
+        /**
+         * A renter finished saving a card. This is the only place a saved card becomes chargeable:
+         * the payment method id arrives here and nowhere else, and the card's own details are read
+         * back from Stripe rather than trusted from the client.
+         *
+         * Idempotent on that id, because Stripe replays — without it a renter would collect the
+         * same card several times.
+         */
+        const si = (event.data?.object ?? {}) as { id?: string };
+        if (si.id) await paymentService.recordSavedCard(si.id);
       } else if (event.type === "payment_intent.payment_failed") {
         await paymentService.handlePaymentIntentFailed(event.data.object as StripePaymentIntent);
       } else if (event.type.startsWith("identity.verification_session.")) {
