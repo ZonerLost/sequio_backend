@@ -408,6 +408,16 @@ export const createPaymentIntent = async (params: {
   applicationFeeAmount?: number;
   /** Ties this charge to the transfer that will follow it. The booking id. */
   transferGroup?: string;
+  /**
+   * `manual` authorizes the card and takes nothing until a later capture — section 0's middle
+   * window, where a booking 48 hours to 7 days out is held now and charged at −48h. Omitted
+   * (Stripe's `automatic`) charges on confirmation, which is every charge today.
+   *
+   * **A manual intent sits at `requires_capture` and expires on its own**, in about 7 days for a
+   * card. That expiry is the entire reason the window stops at 7 days rather than covering every
+   * future booking: a hold taken a month ahead is dead long before anybody captures it.
+   */
+  captureMethod?: "automatic" | "manual";
   metadata?: Record<string, string>;
   idempotencyKey?: string;
 }): Promise<StripePaymentIntent> => {
@@ -416,6 +426,10 @@ export const createPaymentIntent = async (params: {
     currency: params.currency.toLowerCase(),
     payment_method_types: ["card"],
   };
+
+  // Only sent when manual: passing `automatic` explicitly is the same as Stripe's default, and a
+  // request body that differs from the one every existing charge sends is a difference to explain.
+  if (params.captureMethod === "manual") payload.capture_method = "manual";
 
   if (params.transferGroup) payload.transfer_group = params.transferGroup;
 
@@ -437,6 +451,50 @@ export const getPaymentIntent = async (
   paymentIntentId: string
 ): Promise<StripePaymentIntent> => {
   return stripeRequest<StripePaymentIntent>("GET", `/payment_intents/${paymentIntentId}`);
+};
+
+/**
+ * Takes the money on an intent that was authorized with `capture_method: manual`.
+ *
+ * **The idempotency key is the caller's to supply and it matters here more than anywhere else.**
+ * The capture job may retry — a lease can expire mid-run, a tick can overlap a slow Stripe call —
+ * and a capture without a key is a second charge against the renter's card. Key it on the intent,
+ * not on the attempt: unlike `createPaymentIntent`, where a per-attempt key exists so a dead intent
+ * is never replayed, here replaying the original response is exactly what is wanted.
+ *
+ * Stripe refuses a capture on an intent that is not `requires_capture`, so a double capture answers
+ * an error rather than moving money twice even without the key. The key is what makes a retried
+ * capture a no-op instead of an error the job has to interpret.
+ */
+export const capturePaymentIntent = async (
+  paymentIntentId: string,
+  idempotencyKey?: string
+): Promise<StripePaymentIntent> => {
+  return stripeRequest<StripePaymentIntent>(
+    "POST",
+    `/payment_intents/${paymentIntentId}/capture`,
+    {},
+    idempotencyKey ?? `capture-${paymentIntentId}`
+  );
+};
+
+/**
+ * Releases an authorization without taking the money.
+ *
+ * Used when a deferred booking is cancelled before its capture, and when the renter's 24 hours to
+ * fix a failed capture run out. Cancelling a hold is the difference between a renter seeing the
+ * money reappear and a renter waiting a week for an abandoned authorization to lapse on its own.
+ */
+export const cancelPaymentIntent = async (
+  paymentIntentId: string,
+  reason?: string
+): Promise<StripePaymentIntent> => {
+  return stripeRequest<StripePaymentIntent>(
+    "POST",
+    `/payment_intents/${paymentIntentId}/cancel`,
+    reason ? { cancellation_reason: reason } : {},
+    `cancel-${paymentIntentId}`
+  );
 };
 
 export const createRefund = async (params: {
