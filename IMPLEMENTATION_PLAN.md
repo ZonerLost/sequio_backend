@@ -254,6 +254,62 @@ out, and the numbers are not close:
 All four prompt through the profile at every setting, so the app can collect what is missing long
 before anything is refused. The client needs to decide, once: what happens to the accounts that
 predate each rule, and whether they will pay per head for identity.
+---
+
+## The blocker cleared on 2026-12-09
+
+**Section 0 is answered: the owner is paid at the END of the rental.** Their words: *"If a refund is
+needed, for example because the item doesn't work, or the renter returns it early and asks for a
+partial refund, it's better to pay the owner only once the rental is over."*
+
+That picks `STRIPE_CHARGE_MODEL=platform`, which is already built, already tested and switched off.
+**Phases A–E are unblocked.** Two other answers land with it:
+
+- **Claims belong to the existing Disputes section** — the question open since October. Phase E
+  extends `dispute.model.ts` instead of building a second system holding the same evidence about the
+  same booking, with two admin screens. That is the cheaper half of the two readings.
+- **Instant bookings confirm automatically** — done, outside the phases.
+
+### A1 is now the next thing to do, and it is bigger than a variable
+
+Flipping to `platform` **makes charging work for the first time**: the live `destination` charge is
+refused because no owner has reached `active` on Stripe, while a platform charge needs nothing from
+the owner. But `release-owner-payouts` will then report `skipped_owner_payouts_not_enabled` for every
+owner until each finishes Stripe's hosted onboarding — money collects at Atussa and owners are not
+paid. Nobody can do that for them; the platform cannot accept Stripe's terms on an owner's behalf.
+
+So A1 has a prerequisite the plan did not previously name: **at least one owner through Stripe
+onboarding, and a real transfer proven.** Until then the switch is safe to throw but only half of it
+works.
+
+And before the switch, not after: `paid_out` becomes a reachable `paymentStatus`, so the app and the
+admin panel must be told or they will offer Pay Now on a settled booking.
+
+### The four rules are decided and still cannot be turned on
+
+`all` on all four — no check at sign-up, every check at renting or listing, which is where the gates
+already sit. Grandfathering is settled too: *"apart from me, I believe they are all testers."*
+
+It is not executable yet, and only one of the two reasons is the app's. Measured 2026-12-09: **0 of
+39** members have a date of birth, **1 of 39** normalises to Quebec, **0** are identity verified —
+the app has no field for any of it. And **0 legal documents are published**, which no app release
+fixes: `TERMS_ENFORCEMENT=all` refuses every listing and booking while there is nothing to accept.
+
+**Order: app ships the four screens → client publishes the legal documents → switches flip.**
+
+### What remains
+
+| | | |
+|---|---|---|
+| A | Switches and refund arithmetic | 1.5 weeks — **ready to start**, A1 needs an owner onboarded |
+| B | Charging schedule | 2 |
+| C | Security deposit | 3 |
+| D | Late returns | 2.5 |
+| E | Problems and claims | 3 — now scoped as an extension of Disputes, not a new module |
+| | **Total** | **12 weeks** |
+
+Nothing in A–E is blocked on the client any more. The two things that are theirs — publishing the
+legal documents and getting owners through Stripe onboarding — run in parallel with the build.
 
 ---
 

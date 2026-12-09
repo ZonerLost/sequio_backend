@@ -43,6 +43,7 @@ type MessageSet = Record<Language, Message>;
  */
 export const FRENCH_SOURCE: Record<string, "client" | "ours"> = {
   booking_request: "client",
+  instant_booking_owner: "ours",
   booking_cancelled: "client",
 };
 
@@ -55,7 +56,24 @@ export const NOTIFICATION_MESSAGES = {
     },
     fr: {
       title: "Nouvelle demande de réservation",
-      body: "{renterName} souhaite louer votre objet « {itemTitle} ».",
+      body: "{renterName} souhaite louer ton objet « {itemTitle} ».",
+    },
+  },
+
+  /**
+   * An instant listing was booked. The owner is informed, not asked — there is nothing for them to
+   * accept, so the wording must not imply a decision is waiting.
+   */
+  instant_booking_owner: {
+    en: {
+      title: "Your item has been booked",
+      body: `{renterName} booked your "{itemTitle}". It was confirmed automatically, because this listing accepts instant bookings.`,
+    },
+    fr: {
+      title: "Ton objet a été réservé",
+      body:
+        "{renterName} a réservé ton objet « {itemTitle} ». La réservation a été confirmée " +
+        "automatiquement, car cette annonce accepte les réservations instantanées.",
     },
   },
 
@@ -66,7 +84,7 @@ export const NOTIFICATION_MESSAGES = {
     },
     fr: {
       title: "Réservation confirmée!",
-      body: "Votre demande de réservation pour « {itemTitle} » a été acceptée.",
+      body: "Ta demande de réservation pour « {itemTitle} » a été acceptée.",
     },
   },
 
@@ -77,7 +95,7 @@ export const NOTIFICATION_MESSAGES = {
     },
     fr: {
       title: "Réservation refusée",
-      body: "Votre demande de réservation pour « {itemTitle} » a été refusée.",
+      body: "Ta demande de réservation pour « {itemTitle} » a été refusée.",
     },
   },
 
@@ -112,8 +130,8 @@ export const NOTIFICATION_MESSAGES = {
     fr: {
       title: "Réservation annulée par le propriétaire",
       body:
-        "Le propriétaire a annulé votre réservation pour « {itemTitle} » : {explanation}. " +
-        "Vous avez été remboursé intégralement.",
+        "Le propriétaire a annulé ta réservation pour « {itemTitle} » : {explanation}. " +
+        "Tu as été remboursé intégralement.",
     },
   },
 
@@ -125,8 +143,8 @@ export const NOTIFICATION_MESSAGES = {
     fr: {
       title: "Réservation annulée par le propriétaire",
       body:
-        "Le propriétaire a annulé votre réservation pour « {itemTitle} » : {explanation}. " +
-        "Votre remboursement est en cours de traitement et le soutien a été avisé.",
+        "Le propriétaire a annulé ta réservation pour « {itemTitle} » : {explanation}. " +
+        "Ton remboursement est en cours de traitement et le soutien a été avisé.",
     },
   },
 
@@ -139,7 +157,7 @@ export const NOTIFICATION_MESSAGES = {
       title: "Annulation enregistrée",
       body:
         "Annuler une réservation confirmée bouscule les plans du locataire. Des annulations répétées " +
-        "sur une période de 90 jours peuvent vous empêcher de recevoir de nouvelles réservations.",
+        "sur une période de 90 jours peuvent t'empêcher de recevoir de nouvelles réservations.",
     },
   },
 
@@ -151,8 +169,8 @@ export const NOTIFICATION_MESSAGES = {
     fr: {
       title: "Annulation enregistrée",
       body:
-        "Il s'agit de votre deuxième annulation en 90 jours. Une troisième dans la même période " +
-        "vous empêchera temporairement de recevoir de nouvelles réservations.",
+        "Il s'agit de ta deuxième annulation en 90 jours. Une troisième dans la même période " +
+        "t'empêchera temporairement de recevoir de nouvelles réservations.",
     },
   },
 
@@ -162,11 +180,11 @@ export const NOTIFICATION_MESSAGES = {
       body: "This is your third cancellation in 90 days, so you cannot receive new bookings for {suspensionDays} days. Contact support if you believe this is wrong — every cancellation is reviewed.",
     },
     fr: {
-      title: "Vos annonces sont temporairement suspendues",
+      title: "Tes annonces sont temporairement suspendues",
       body:
-        "Il s'agit de votre troisième annulation en 90 jours : vous ne pouvez plus recevoir de " +
-        "nouvelles réservations pendant {suspensionDays} jours. Communiquez avec le soutien si vous " +
-        "croyez qu'il y a erreur — chaque annulation est révisée.",
+        "Il s'agit de ta troisième annulation en 90 jours : tu ne peux plus recevoir de " +
+        "nouvelles réservations pendant {suspensionDays} jours. Communique avec le soutien si tu " +
+        "crois qu'il y a erreur — chaque annulation est révisée.",
     },
   },
 
@@ -177,7 +195,7 @@ export const NOTIFICATION_MESSAGES = {
     },
     fr: {
       title: "Location terminée",
-      body: "Votre location de « {itemTitle} » est terminée. Laissez une évaluation!",
+      body: "Ta location de « {itemTitle} » est terminée. Laisse une évaluation!",
     },
   },
 
@@ -185,7 +203,7 @@ export const NOTIFICATION_MESSAGES = {
     en: { title: "New Review", body: "{reviewerName} gave you a {rating}-star review" },
     fr: {
       title: "Nouvelle évaluation",
-      body: "{reviewerName} vous a donné une évaluation de {rating} étoile.",
+      body: "{reviewerName} t'a donné une évaluation de {rating} étoile.",
     },
   },
 
@@ -193,13 +211,13 @@ export const NOTIFICATION_MESSAGES = {
     en: { title: "New Review", body: "{reviewerName} gave you a {rating}-star review" },
     fr: {
       title: "Nouvelle évaluation",
-      body: "{reviewerName} vous a donné une évaluation de {rating} étoiles.",
+      body: "{reviewerName} t'a donné une évaluation de {rating} étoiles.",
     },
   },
 
   message_received: {
     en: { title: "New Message", body: "{senderName} sent you a message" },
-    fr: { title: "Nouveau message", body: "{senderName} vous a envoyé un message." },
+    fr: { title: "Nouveau message", body: "{senderName} t'a envoyé un message." },
   },
 
   return_time_disputed: {
@@ -219,9 +237,9 @@ export const NOTIFICATION_MESSAGES = {
       body: `You are due to return "{itemTitle}" soon. Take a few photos of it first — they are what settles any disagreement about its condition.`,
     },
     fr: {
-      title: "Prenez des photos de l'objet",
+      title: "Prends des photos de l'objet",
       body:
-        "Vous devez bientôt retourner « {itemTitle} ». Prenez d'abord quelques photos : ce sont " +
+        "Tu dois bientôt retourner « {itemTitle} ». Prends d'abord quelques photos : ce sont " +
         "elles qui trancheront tout désaccord sur son état.",
     },
   },
@@ -234,7 +252,7 @@ export const NOTIFICATION_MESSAGES = {
     fr: {
       title: "Demande de remboursement",
       body:
-        "{renterName} demande un remboursement de {amount} pour « {itemTitle} ». Vous pouvez " +
+        "{renterName} demande un remboursement de {amount} pour « {itemTitle} ». Tu peux " +
         "approuver la totalité, une partie, ou refuser.",
     },
   },
@@ -247,7 +265,7 @@ export const NOTIFICATION_MESSAGES = {
     fr: {
       title: "Remboursement approuvé",
       body:
-        "Le propriétaire a approuvé votre remboursement de {amount} pour « {itemTitle} ». Le montant " +
+        "Le propriétaire a approuvé ton remboursement de {amount} pour « {itemTitle} ». Le montant " +
         "sera porté au mode de paiement utilisé.",
     },
   },
@@ -260,7 +278,7 @@ export const NOTIFICATION_MESSAGES = {
     fr: {
       title: "Remboursement approuvé",
       body:
-        "Le propriétaire a approuvé {amount} de votre demande de remboursement pour « {itemTitle} ». " +
+        "Le propriétaire a approuvé {amount} de ta demande de remboursement pour « {itemTitle} ». " +
         "Le montant sera porté au mode de paiement utilisé.",
     },
   },
@@ -272,7 +290,7 @@ export const NOTIFICATION_MESSAGES = {
     },
     fr: {
       title: "Remboursement refusé",
-      body: "Le propriétaire a refusé votre demande de remboursement pour « {itemTitle} » : {note}",
+      body: "Le propriétaire a refusé ta demande de remboursement pour « {itemTitle} » : {note}",
     },
   },
 
@@ -283,7 +301,7 @@ export const NOTIFICATION_MESSAGES = {
     },
     fr: {
       title: "Remboursement refusé",
-      body: "Le propriétaire a refusé votre demande de remboursement pour « {itemTitle} ».",
+      body: "Le propriétaire a refusé ta demande de remboursement pour « {itemTitle} ».",
     },
   },
 
@@ -310,7 +328,7 @@ export const NOTIFICATION_MESSAGES = {
       title: "Annulée : « {itemTitle} »",
       body:
         "L'annulation a eu lieu plus de 48 heures avant le début : le locataire est remboursé " +
-        "intégralement ({paid}) et vous ne conservez rien.",
+        "intégralement ({paid}) et tu ne conserves rien.",
     },
   },
 
@@ -323,7 +341,7 @@ export const NOTIFICATION_MESSAGES = {
       title: "Annulée : « {itemTitle} »",
       body:
         "L'annulation a eu lieu {hours} heures avant le début : la moitié de la location ({refund}) " +
-        "est remboursée automatiquement et vous conservez {retained}. Vous pouvez choisir " +
+        "est remboursée automatiquement et tu conserves {retained}. Tu peux choisir " +
         "d'approuver le reste, soit {approvable}.",
     },
   },
@@ -337,7 +355,7 @@ export const NOTIFICATION_MESSAGES = {
       title: "Annulée : « {itemTitle} »",
       body:
         "L'annulation a eu lieu moins de 24 heures avant le début : aucun remboursement n'est dû " +
-        "et vous conservez {retained}.",
+        "et tu conserves {retained}.",
     },
   },
 } as const satisfies Record<string, MessageSet>;

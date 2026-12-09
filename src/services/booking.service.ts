@@ -32,6 +32,7 @@ import {
 import { EcoService } from "./eco.service";
 import {
   notifyBookingRequest,
+  notifyInstantBooking,
   notifyBookingAccepted,
   notifyBookingDeclined,
   notifyBookingCancelled,
@@ -316,6 +317,36 @@ export class BookingService {
 
     const renter = await UserModel.findById(renterId).select("firstName lastName");
     const renterName = renter ? `${renter.firstName} ${renter.lastName}` : "Someone";
+
+    /**
+     * **An instant listing is confirmed without the owner doing anything** — the client's decision,
+     * 2026-12-09: *"Instant bookings confirm automatically."*
+     *
+     * `bookingType` has been advertised to the app since launch and **recorded** since `27630f4`,
+     * but it was never honoured: every booking came out `pending` and sat waiting for an owner who
+     * had already said they did not want to be asked. The listing's own setting is the authority
+     * here, copied onto the booking above, so an owner who changes their mind later does not
+     * retroactively un-confirm a rental somebody already has.
+     *
+     * It reuses the same write and the same notification as a manual acceptance rather than
+     * inventing a second path, so `acceptedAt`, the status and what the renter is told cannot
+     * drift between the two ways of reaching `accepted`.
+     *
+     * The notification is the **accepted** one, not the request one: telling an owner "X wants to
+     * rent your item" about a booking they cannot decline is a prompt to do something impossible.
+     * The renter is told it is confirmed, which is the thing that actually happened.
+     */
+    if (booking.bookingType === "instant") {
+      const confirmed = await bookingRepo.updateStatus(booking._id.toString(), "accepted", {
+        acceptedAt: new Date(),
+      });
+      notifyBookingAccepted(renterId, item.title, booking._id.toString()).catch(() => {});
+      notifyInstantBooking(itemOwnerId, renterName, item.title, booking._id.toString()).catch(
+        () => {}
+      );
+      return withSignedBookingPhotos(confirmed ?? booking);
+    }
+
     notifyBookingRequest(itemOwnerId, renterName, item.title, booking._id.toString()).catch(() => {});
 
     // A new booking cannot have photos yet, so this only normalises the shape — every method that

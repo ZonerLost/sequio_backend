@@ -33,6 +33,28 @@ export async function notifyBookingRequest(
   });
 }
 
+/**
+ * An instant listing was booked — the owner is **told**, not asked.
+ *
+ * Separate from `notifyBookingRequest` on purpose. That one says somebody *wants* to rent the item
+ * and sends the owner to a screen with Accept and Decline on it; on an instant booking neither
+ * button can do anything, because the rental is already confirmed. Reusing it would be a prompt to
+ * take an action that does not exist.
+ */
+export async function notifyInstantBooking(
+  ownerId: string,
+  renterName: string,
+  itemTitle: string,
+  bookingId: string
+): Promise<void> {
+  await notificationService.send({
+    userId: ownerId,
+    type: "booking_accepted",
+    i18n: { key: "instant_booking_owner", params: { renterName, itemTitle } },
+    data: { bookingId, screen: "booking_detail" },
+  });
+}
+
 // Called after owner accepts booking
 export async function notifyBookingAccepted(
   renterId: string,

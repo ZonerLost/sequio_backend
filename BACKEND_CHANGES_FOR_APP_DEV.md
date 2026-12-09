@@ -39,6 +39,7 @@ dollars are expected — `amount: 4000` is read as $4,000 and refused by the cap
 |---|---|---|
 | **Now** | 14 | Deployed 7 Dec: search order changed, two new listing rules, ratings fixed |
 | High | 15 | New prompts and screens for section 6 — nothing enforced yet, but collecting the data now is what lets the client switch the rules on |
+| **Critical** | 16 | "tu" everywhere, and the four collection screens the client needs before rules they have already decided can be turned on |
 | **Now** | 13 | Three rules deployed 5 Dec; two of them change responses you already read |
 | **Now** | 2 | Two unknown statuses are being written in production as of 17 Nov, automatically |
 | **Now** | 1 | A live state the app mishandles today |
@@ -1001,7 +1002,88 @@ Stripe, not in the app.
 
 ---
 
+## 16. The client answered everything on 9 December — three things are now your critical path
+
+Section 15 told you these screens were worth adding. They are now **required**, and three of them
+block the client from turning on rules they have already decided to turn on.
+
+### 16a. "tu", not "vous" — all 393 app strings
+
+The client chose **informal "tu" everywhere**. Their two documents had contradicted each other and
+they have now settled it in writing.
+
+The 24 backend notification strings are converted already. **The 393 strings in your repo are
+yours**, and it is not a find-and-replace:
+
+| | |
+|---|---|
+| `votre` | becomes `ton`, `ta` or `tes` **depending on the gender of the next word** — `ton objet`, `ta réservation`, `tes annonces` |
+| `vous avez` | `tu as` |
+| `vous pouvez` | `tu peux` |
+| `vous a envoyé` | `t'a envoyé` (elision before a vowel) |
+| `Prenez` / `Laissez` / `Cliquez` | `Prends` / `Laisse` / `Clique` — the vous imperative ends `-ez` and carries no "vous" to search for |
+
+A bulk `votre → ton` writes "ton demande", which is wrong in a way an English speaker reading the
+diff cannot see. Search for `-ez` verb endings separately or you will miss every imperative.
+
+### 16b. Four rules are switched ON at the point of renting or listing — and you are the blocker
+
+The client's instruction, verbatim: members may use the app **without** any check at sign-up or
+login, but *"as soon as someone wants to rent an item or list an item"* they must first complete the
+ID check, give a date of birth, give a full address, accept the terms, and be in Quebec.
+
+That is exactly where the backend gates already sit. **The switches cannot be turned on until the
+app can collect the data**, and today it cannot:
+
+| What the gate needs | What the deployed app sends | Members who would pass |
+|---|---|---|
+| `dateOfBirth` | nothing — no field exists | **0 of 39** |
+| `location.province` | `"Canada"` — a country | **1 of 39** |
+| a terms acceptance | nothing — the checkbox is not wired | **0** |
+| an identity check | nothing — no flow | **0** |
+
+Until those four screens ship, turning the rules on means **nobody can rent or list anything**,
+including the client. This is the thing holding up four decisions that have already been made.
+
+Build against `compliance.*` on `GET /users/profile` — it prompts at **every** setting of the
+switches, including today's `off`, so you can build and test the entire flow before anything starts
+being refused. Gate on `blocked`, prompt on `needs*`; see §15a.
+
+**Send a province, not a country.** `"Québec"`, `"quebec"` and `"QC"` all normalise to `QC`; a
+country normalises to nothing.
+
+### 16c. Instant bookings now confirm themselves
+
+`bookingType: "instant"` was advertised to you since launch and **never honoured** — every booking
+came back `pending`. The client has confirmed instant should mean instant, and it now does.
+
+- `POST /bookings` on an instant listing returns **`status: "accepted"`** with `acceptedAt` set.
+  Not `pending`. If your UI shows "waiting for the owner" on the create response, it will be wrong.
+- The **renter** gets the booking-accepted notification.
+- The **owner** gets a new one, `instant_booking_owner` — "your item has been booked". Do not show
+  Accept and Decline for it; there is nothing to decide.
+- A manual listing is unchanged: still `pending`, still waiting.
+
+### 16d. One smaller change
+
+`POST /bookings/quote` accepts an optional **`itemId`**. Send it. Without it the quote cannot read
+that listing's own delivery fee and falls back to the flat $10, while the booking itself charges the
+owner's figure — so the renter would be shown one price and charged another. Nothing differs today
+(the only two listings with a fee both say $10), which is exactly why it is worth fixing now.
+
+---
+
 ## Checklist
+
+**Critical path — the client is waiting on these** (§16)
+
+- [ ] Convert all 393 French strings to "tu" (watch the `-ez` imperatives and `votre` gender)
+- [ ] Date of birth field
+- [ ] Province field — a province, never a country
+- [ ] Terms checkbox at signup, publishing and booking, wired to `POST /legal/accept`
+- [ ] Identity flow: open the hosted URL, poll `GET /users/identity` on return
+- [ ] Handle `status: "accepted"` on the create response for instant listings
+- [ ] Send `itemId` on `POST /bookings/quote`
 
 **Prompts worth adding now, while nothing is enforced** (§15)
 
