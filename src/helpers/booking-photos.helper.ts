@@ -1,5 +1,6 @@
 import { signUrls } from "./s3.helper";
 import { ADDRESS_VISIBLE_STATUSES, maskLocation } from "./location-privacy.helper";
+import { depositFor, holdWindowWarning } from "./deposit.helper";
 import type { BookingStatus } from "../models/booking.model";
 
 /**
@@ -59,6 +60,52 @@ const maskItemAddressUnlessConfirmed = (plain: Record<string, unknown>): void =>
 };
 
 
+/**
+ * Section 2 and 2.3: what deposit this booking carries, and the warning the **owner** must see
+ * before accepting a rental longer than a single hold can cover.
+ *
+ * It rides on the booking read rather than on `acceptBooking`, and that is the requirement rather
+ * than a convenience: their §2.3 says *"warn the owner **before he accepts**"*. A warning returned
+ * by the accept call arrives after the decision, which is no warning at all. This puts it next to
+ * the Accept button.
+ *
+ * Inside this wrapper for the same reason the address masking is — it is the one thing every path
+ * returning a booking goes through, and `scripts/booking-photos-run.cjs` asserts against the source
+ * that none of them forgets it. A second list of call sites to keep in step is the bug that avoids.
+ *
+ * **`deposit.amountCents: 0` is the normal answer today.** Only 3 of 28 listings carry an
+ * owner-chosen amount; the rest hold a zero nobody typed or nothing at all. `ownerSetAmount`
+ * distinguishes those, so a client can prompt the owner to set one rather than quietly reporting
+ * "no deposit" as though it were a decision.
+ */
+const attachDepositInfo = (plain: Record<string, unknown>): void => {
+  const item = plain.item as Record<string, unknown> | null | undefined;
+  // `endDate` is what the window is measured from; without it there is nothing to decide.
+  if (!plain.endDate) return;
+
+  const decision = depositFor(
+    plain as never,
+    (item?.depositAmount as number | undefined) ?? null,
+    (item?.location as never) ?? null
+  );
+
+  plain.deposit = {
+    amountCents: decision.holdCents,
+    /** False means the owner was never asked, not that they declined one (DO-NOT #13). */
+    ownerSetAmount: decision.ownerSetAmount,
+    holdUntil: decision.holdUntil,
+    /**
+     * Only set while the owner can still act on it. Showing "this rental is too long for a hold" on
+     * a booking already under way is noise about a decision nobody can take back.
+     */
+    holdWindowWarning:
+      decision.exceedsHoldWindow && plain.status === "pending"
+        ? holdWindowWarning(decision)
+        : null,
+    exceedsHoldWindow: decision.exceedsHoldWindow,
+  };
+};
+
 export const withSignedBookingPhotos = async <T>(booking: T): Promise<T> => {
   if (!booking) return booking;
 
@@ -69,6 +116,7 @@ export const withSignedBookingPhotos = async <T>(booking: T): Promise<T> => {
       : { ...(booking as unknown as Record<string, unknown>) };
 
   maskItemAddressUnlessConfirmed(plain);
+  attachDepositInfo(plain);
 
   const pre = plain.preRentalPhotos as string[] | undefined;
   const post = plain.postRentalPhotos as string[] | undefined;

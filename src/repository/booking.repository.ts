@@ -8,7 +8,7 @@ export class BookingRepository {
 
   async findById(id: string): Promise<IBooking | null> {
     return BookingModel.findById(id)
-      .populate("item", "title photos dailyRate location condition owner")
+      .populate("item", "title photos dailyRate location condition owner depositAmount")
       .populate("renter", "firstName lastName profilePhoto averageRating")
       .populate("owner", "firstName lastName profilePhoto averageRating");
   }
@@ -23,7 +23,7 @@ export class BookingRepository {
     if (status) filter.status = status;
     const [bookings, total] = await Promise.all([
       BookingModel.find(filter)
-        .populate("item", "title photos dailyRate location")
+        .populate("item", "title photos dailyRate location depositAmount")
         .populate("owner", "firstName lastName profilePhoto")
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
@@ -43,7 +43,7 @@ export class BookingRepository {
     if (status) filter.status = status;
     const [bookings, total] = await Promise.all([
       BookingModel.find(filter)
-        .populate("item", "title photos dailyRate location")
+        .populate("item", "title photos dailyRate location depositAmount")
         .populate("renter", "firstName lastName profilePhoto averageRating")
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
