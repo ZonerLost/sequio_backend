@@ -51,17 +51,17 @@ Marked here so the estimate below is only for what is left.
 
 ---
 
-## Phase A — Switches and arithmetic (1½ weeks)
+## Phase A — Switches and arithmetic — **A1 and A2 done, A3 remains (2–3 days)**
 
 Nothing new is built here. This is turning on what exists and correcting what the brief changed.
 
-### A1. Charge model — **1 day, blocked on their answer**
+### A1. Charge model — **DONE, live 2026-12-09**
 Set `STRIPE_CHARGE_MODEL=platform`. Verify against the live Stripe account that a transfer carries
 `source_transaction`, because without it every payout fails the moment the platform balance is
 short. `paid_out` becomes a reachable `paymentStatus` — the app and the admin panel must be told
 before the switch, not after.
 
-### A2. Pricing — **2 days, blocked on their go-ahead**
+### A2. Pricing — **DONE, live 2026-12-09**
 Set `PRICING_MODEL=2026-11` and `PRICING_TAX_BASE=renter_total`. Their §1.1 example already matches
 our output to the cent ($132.22 / $85.00 / $30.00 / $17.22, invariant holding), so this is a switch
 and a regression run, not a build. **Every day it waits costs about $11 per rental-day.**
@@ -69,6 +69,34 @@ and a regression run, not a build. **Every day it waits costs about $11 per rent
 One thing their table leaves open: it says the owner gets "85 $ only" when not registered for
 taxes. It does not say whether the renter still pays $132.22 in that case and Atussa remits the
 whole $17.22, or whether the renter pays less. Our implementation assumes the former. Confirm.
+
+### What A1 and A2 actually did, 2026-12-09
+
+Both were environment changes, not builds, and they were verified against the real database before
+being pushed: **637 assertions across 11 suites**, including the 211-check cancellation suite that
+proves a booking agreed under the old model still refunds under the old model.
+
+| | |
+|---|---|
+| Revenue | Atussa keeps **$30.00** where it kept $18.99 — **+$11.01 per $100 rental-day** |
+| Renter pays | $132.22, matching the client's own §1.1 example to the cent |
+| Owner receives | a clean $85.00, up from $82.75 |
+| Charging | **works for the first time** — a destination charge was refused while no owner is onboarded; a platform charge needs nothing from them |
+| Payouts | still skipped: of 12 owners, **0 have `payoutsEnabled`** |
+
+Four suite assertions had to be rewritten rather than re-pointed. They asserted the switches were
+**off** — correct while they were, and a test pinning the revenue gap in place once the client said
+otherwise. The safety property was kept and moved to where it actually lives: not "the current value
+is the old model", but "**only the exact string selects the new model**, so a typo, an empty value or
+an unset variable falls back", which holds whatever the deployment says. One of them —
+"no payment outside this test has been charged as platform" — was a time bomb that would have failed
+the first time a renter actually paid; it now asserts that every payment *records* which model it was
+charged under, which is the thing the payout job depends on.
+
+**Still open on A2, and not an edge case.** The client's table says the owner gets "85 $ only" when
+not registered for GST/QST and does not say whether the renter pays less. This implementation has
+the renter pay $132.22 either way. **0 of 12 owners have any tax registration recorded**, so that is
+the only path that runs. Asked 2026-12-09.
 
 ### A3. Refunds now pro-rate Atussa's own commission — **2–3 days**
 §1.2 is a real change. Today the 24–48h tier retains the full Atussa cut; their worked example

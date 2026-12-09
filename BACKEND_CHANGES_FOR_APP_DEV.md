@@ -40,6 +40,7 @@ dollars are expected — `amount: 4000` is read as $4,000 and refused by the cap
 | **Now** | 14 | Deployed 7 Dec: search order changed, two new listing rules, ratings fixed |
 | High | 15 | New prompts and screens for section 6 — nothing enforced yet, but collecting the data now is what lets the client switch the rules on |
 | **Critical** | 16 | "tu" everywhere, and the four collection screens the client needs before rules they have already decided can be turned on |
+| **Now** | 17 | Live since 9 Dec: `paid_out` is reachable and the renter sees one number instead of a breakdown |
 | **Now** | 13 | Three rules deployed 5 Dec; two of them change responses you already read |
 | **Now** | 2 | Two unknown statuses are being written in production as of 17 Nov, automatically |
 | **Now** | 1 | A live state the app mishandles today |
@@ -1073,7 +1074,76 @@ owner's figure — so the renter would be shown one price and charged another. N
 
 ---
 
+## 17. The money switches are LIVE as of 9 December — two things will break if you ignore them
+
+The client confirmed the November pricing and that the owner is paid at the end of the rental. Both
+switches are thrown in production. Neither needed new code, which is exactly why they can catch you
+out: nothing in the API shape changed, only the numbers and one newly reachable status.
+
+### 17a. `paymentStatus` can now be `paid_out` — stop testing `=== "paid"`
+
+`paid_out` has been in the status list since launch and **nothing ever wrote it**. It is reachable
+now: a booking whose rental has ended and whose owner has been transferred their share reads
+`paid_out`, not `paid`.
+
+```dart
+// WRONG — a paid-out booking reads as unpaid, and the app offers Pay Now on a settled rental
+final isPaid = booking.paymentStatus == 'paid';
+
+// RIGHT
+const paidStatuses = {'paid', 'paid_out', 'partially_refunded'};
+final isPaid = paidStatuses.contains(booking.paymentStatus);
+```
+
+The register already flagged `partially_refunded` for the same reason; this is the second value to
+join that set. **Search the app for `== "paid"` and fix every one.** Nothing has written `paid_out`
+yet only because no owner has finished Stripe onboarding — the day the first one does, every
+unfixed check starts offering a second payment for a rental that is already settled.
+
+### 17b. The renter must now see ONE number, not a breakdown
+
+Under the November model the renter sees the total plus the tax line and nothing else. No base
+price, no markup, no commission, no itemised Atussa Fee, and **no "?" explainer** — the client's
+instruction.
+
+- `GET /payments/config` returns **`showRenterBreakdown: false`**. Read it; do not hardcode.
+- `atussaFeeExplainer` now comes back **empty**. If your UI renders a "?" whenever that string
+  exists, it will correctly disappear — but if it renders the icon unconditionally, you will show an
+  empty tooltip.
+- The full breakdown is **still in the response** and still correct. It is for owners and admins.
+  Do not show it to a renter.
+
+The numbers on a $100/day rental, so you can check against something real:
+
+| | before | now |
+|---|---|---|
+| renter pays | $104.59 | **$132.22** |
+| owner receives | $82.75 | **$85.00** |
+| itemised fee shown to renter | "Atussa Fee $3.99" | **nothing** |
+
+### 17c. Owner-facing earnings
+
+`ownerEarningsFor()` drives the "You earn $X/day" line on the Add Item screen, and the owner's share
+is now a clean **85%** with no tax deducted — $85.00 on a $100/day listing, where it was $82.75. If
+that figure is computed in the app rather than read from the API, it is now wrong.
+
+### 17d. What has NOT changed
+
+- **A booking already agreed keeps its old price.** The breakdown is stored on the booking and never
+  recomputed, so a rental from last month still refunds on last month's numbers. Do not recalculate
+  a stored price client-side.
+- Every endpoint, field name and status string is otherwise identical.
+
+---
+
 ## Checklist
+
+**Breaks today if unfixed** (§17)
+
+- [ ] Treat `paid_out` as paid — search for `== "paid"` and fix every occurrence
+- [ ] Hide the renter breakdown when `showRenterBreakdown` is false
+- [ ] Do not render the "?" explainer when `atussaFeeExplainer` is empty
+- [ ] Read the owner's earnings figure from the API, do not compute 82.75% in the app
 
 **Critical path — the client is waiting on these** (§16)
 
