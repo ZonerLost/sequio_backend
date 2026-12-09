@@ -107,7 +107,7 @@ cancellation suite.
 
 ---
 
-## Phase B — When the renter is charged (2 weeks)
+## Phase B — When the renter is charged — **the two deferred windows are built; the saved card and the 24h grace are not**
 
 §0. Replaces "charge at booking" with three windows, and is the first thing that needs new
 scheduler work.

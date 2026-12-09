@@ -1,4 +1,6 @@
 import { PaymentRepository } from "../repository/payment.repository";
+import { ItemRepository } from "../repository/item.repository";
+import { chargeWindowFor, isDeferredCharge } from "../helpers/charge-window.helper";
 import { BookingRepository } from "../repository/booking.repository";
 import { UserRepository } from "../repository/user.repository";
 import { AppError } from "../middleware/error.middleware";
@@ -38,6 +40,7 @@ import mongoose from "mongoose";
 
 const paymentRepo = new PaymentRepository();
 const bookingRepo = new BookingRepository();
+const itemRepo = new ItemRepository();
 const userRepo = new UserRepository();
 
 function getId(value: any): string {
@@ -203,9 +206,34 @@ export class PaymentService {
       }
     }
 
+    /**
+     * **When this money is actually taken** — section 0's three windows.
+     *
+     * Decided here, at the moment the intent is created, and the answer is **stored** on the row.
+     * The capture job must never re-derive it: by the time a capture is due the booking is inside
+     * 48 hours, so `chargeWindowFor` would call it `immediate` and the job would find nothing due.
+     *
+     * The listing is loaded for its coordinates, because the 48-hour boundary is measured on the
+     * listing's own clock and not the server's. Reading `startDate` raw would move the boundary
+     * five hours in Montreal and, across midnight, a whole day (DO-NOT #16).
+     */
+    const listing = await itemRepo.findById(getId(booking.item));
+    const charge = chargeWindowFor(
+      booking as never,
+      (listing?.location as never) ?? null
+    );
+    const deferred = isDeferredCharge(charge);
+
     const intent = await createPaymentIntent({
       amount: totalAmountCents,
       currency: "cad",
+      /**
+       * `manual` holds the card and takes nothing until the capture job runs. Only in the middle
+       * window: inside 48 hours there is nothing to wait for, and beyond 7 days the hold would
+       * expire before the capture, which is why `isDeferredCharge` is false for `save_card` until
+       * a SetupIntent flow exists.
+       */
+      ...(deferred ? { captureMethod: "manual" as const } : {}),
       // Both omitted under `platform`: naming a destination is what makes Stripe move the money at
       // capture, which is precisely what this model exists to avoid.
       ...(chargeModel === "destination"
@@ -236,6 +264,17 @@ export class PaymentService {
      * time would then either pay an owner who was already paid at capture, or never pay one who was
      * not. What charged this money is a fact about this payment.
      */
+    /**
+     * The capture deadline goes on the row for the deferred window, and is **cleared** otherwise.
+     *
+     * Clearing matters on the `pending` branch: a renter whose first attempt was made a week out
+     * can come back to pay inside 48 hours, and the same row is reused. Leaving a stale
+     * `captureDueAt` on it would hand the capture job a charge that was already taken in full.
+     */
+    const captureFields = deferred
+      ? { captureDueAt: charge.captureAt ?? undefined, captureError: undefined }
+      : { captureDueAt: undefined, authorizedAt: undefined, captureError: undefined };
+
     if (pending) {
       pending = (await paymentRepo.updateStatus(pending._id.toString(), "pending", {
         stripePaymentIntentId: intent.id,
@@ -244,6 +283,7 @@ export class PaymentService {
         currency: "CAD",
         method: "credit_card",
         chargeModel,
+        ...captureFields,
       })) as any;
     } else {
       pending = await paymentRepo.create({
@@ -257,15 +297,25 @@ export class PaymentService {
         stripePaymentIntentId: intent.id,
         stripeClientSecret: intent.client_secret,
         chargeModel,
+        ...captureFields,
       });
     }
 
+    /**
+     * The window is reported to the client, because the renter has to be told which of the three
+     * things is about to happen to their card. "You will be charged $132.22" and "we will hold
+     * $132.22 and take it on 7 June" are different sentences, and only the app can say them.
+     */
     return {
       clientSecret: intent.client_secret,
       paymentIntentId: intent.id,
       amount: booking.pricing.totalAmount,
       currency: "CAD",
       bookingId,
+      chargeWindow: charge.window,
+      capturesAt: deferred ? charge.captureAt : null,
+      /** True when the card is only held now. False means the money is taken on confirmation. */
+      authorizationOnly: deferred,
     };
   }
 

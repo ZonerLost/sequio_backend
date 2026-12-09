@@ -82,6 +82,43 @@ export interface IPayment extends Document {
   /** The last payout failure, kept so a stuck payout is visible rather than silent. */
   payoutError?: string;
   payoutAttempts?: number;
+  /**
+   * ## The deferred charge, section 0's middle window
+   *
+   * A booking made 48 hours to 7 days before its start is **authorized** now and captured at −48h.
+   * These four fields are what makes that state readable, and there is deliberately **no new
+   * `status` value** for it: three codebases filter on `status`, and adding a fifth string they do
+   * not know would have the app treat an authorized booking as neither pending nor paid. The row
+   * stays `pending` until the capture succeeds, exactly as an unconfirmed charge does, and the
+   * authorization is visible through these timestamps instead. Same reasoning as `payout_pending`
+   * and `payout_initiated` being left unwritten on purpose.
+   *
+   * **`captureDueAt` is the job's only input.** It must not re-derive the window: by the time a
+   * capture is due the booking is inside 48 hours, so `chargeWindowFor` would call it `immediate`
+   * and the job would find nothing to do.
+   */
+  /**
+   * Claimed by the capture job before it calls Stripe, so two ticks cannot both capture one card.
+   * Set back to null on a retryable failure, which is what lets the next tick try again — the same
+   * contract as `payoutInitiatedAt`. An `$inc` of an attempt counter is NOT a claim: both writers
+   * match and both proceed.
+   */
+  captureInitiatedAt?: Date | null;
+  /** When Stripe confirmed the hold. Absent on an ordinary immediate charge. */
+  authorizedAt?: Date;
+  /** When the capture job should take the money: the rental start minus 48 hours. */
+  captureDueAt?: Date;
+  /** When the capture actually succeeded. */
+  capturedAt?: Date;
+  /**
+   * The last capture failure, and how many attempts have been made.
+   *
+   * A failed capture is the renter's card declining 48 hours before their rental, which their §0
+   * gives 24 hours to fix before the booking is cancelled with no penalty to the owner. Kept on the
+   * row so a stuck capture is visible rather than silent, like `payoutError`.
+   */
+  captureError?: string;
+  captureAttempts?: number;
   /** Set when a transfer was clawed back — owner cancellation after the payout had gone out. */
   transferReversedAt?: Date;
   /**
@@ -156,6 +193,12 @@ const PaymentSchema = new Schema<IPayment>(
     payoutAt: { type: Date },
     payoutError: { type: String },
     payoutAttempts: { type: Number, default: 0 },
+    captureInitiatedAt: { type: Date, default: null },
+    authorizedAt: { type: Date },
+    captureDueAt: { type: Date },
+    capturedAt: { type: Date },
+    captureError: { type: String },
+    captureAttempts: { type: Number, default: 0 },
     transferReversedAt: { type: Date },
     reversalOutstanding: { type: Number },
   },
@@ -179,6 +222,18 @@ PaymentSchema.index(
  * absent. This indexes what the job actually filters on.
  */
 PaymentSchema.index({ status: 1, chargeModel: 1, payoutAt: 1 });
+
+/**
+ * The capture job's query: authorizations that are due and not yet taken.
+ *
+ * Partial on `captureDueAt` existing, because that field is absent on every ordinary charge and on
+ * every payment written before phase B — which is all of them. Without the partial clause this
+ * index would carry every row in the collection to serve a query that wants a handful.
+ */
+PaymentSchema.index(
+  { captureDueAt: 1, status: 1 },
+  { partialFilterExpression: { captureDueAt: { $exists: true } }, name: "captures_due" }
+);
 
 SavedPaymentMethodSchema.index({ user: 1 });
 

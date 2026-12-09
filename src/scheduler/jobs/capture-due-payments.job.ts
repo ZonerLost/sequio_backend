@@ -1,0 +1,280 @@
+import { PaymentModel } from "../../models/payment.model";
+import { BookingModel } from "../../models/booking.model";
+import {
+  capturePaymentIntent,
+  getPaymentIntent,
+  stripeConfigured,
+} from "../../helpers/stripe.helper";
+import { recordMoneyEvent } from "../../helpers/money-event.helper";
+import { logger } from "../../config/logger";
+import { ScheduledJob, JobResult } from "../scheduler";
+
+/**
+ * Takes the money on a deferred booking, 48 hours before the rental starts.
+ *
+ * Section 0's middle window authorizes the card when the booking is made and captures it at −48h.
+ * This is the half that makes the hold safe to take: without it an authorization would sit on the
+ * renter's card and expire, and the rental would start unpaid — worse than charging at booking,
+ * which is what happened before.
+ *
+ * ## It reads the stored deadline and never re-derives the window
+ *
+ * By the time a capture is due the booking is inside 48 hours, so `chargeWindowFor` would call it
+ * `immediate` and this job would find nothing to do. `captureDueAt` is written when the intent is
+ * created and is the only input here. That is the opposite of how `advance-booking-states` works —
+ * it recomputes the clock every tick — and the difference is worth knowing: that job asks "where is
+ * this booking now", this one asks "what did we promise to do, and is it time".
+ *
+ * ## Claimed before Stripe is called
+ *
+ * `captureInitiatedAt` is the claim, and it has to be: **an increment is not a claim.** The first
+ * version of this selected the row and bumped `captureAttempts` in one atomic `findOneAndUpdate`,
+ * which looked like a claim and is not — two runs both match `status: "pending"`, both increment,
+ * and both go on to capture. The suite caught it with two concurrent ticks reaching Stripe twice for
+ * the same intent. The filter now requires the field to be unset, so exactly one writer wins, which
+ * is the same pattern `release-owner-payouts` uses with `payoutInitiatedAt` and for the same reason.
+ *
+ * Two guards, not one: the atomic claim, and an idempotency key on the Stripe call keyed to the
+ * intent so even a replay returns the original response instead of charging again.
+ *
+ * The claim is **released on failure**, which is what lets the next tick retry a card that might
+ * work later. It is left in place on success, where `capturedAt` is the thing that stops a re-run.
+ *
+ * ## A due capture is never silently dropped
+ *
+ * Every outcome is counted, and the counts are the only visibility into a job that is quietly doing
+ * nothing. `released: 0` on the payout job also means "every owner was refused", and the same trap
+ * applies here: `captured: 0` could mean nothing was due or that every card declined. The two are
+ * separate counters.
+ */
+
+/** How far past its deadline a capture is still attempted. */
+const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Attempts before the job stops retrying and leaves it for the failure path.
+ *
+ * A card that has declined six times in a row is not going to work on the seventh, and a job that
+ * retries forever hides the fact that somebody has to be told. Their §0 gives the renter 24 hours
+ * to fix it, which at a 15-minute tick is far more than six attempts — the cap is about a card that
+ * is genuinely dead, not about the deadline.
+ */
+const MAX_ATTEMPTS = 6;
+
+const captureDuePayments = async (): Promise<JobResult> => {
+  if (!stripeConfigured()) return { skipped: "stripe_not_configured" };
+
+  const now = new Date();
+  const counts = {
+    due: 0,
+    captured: 0,
+    capturedCents: 0,
+    alreadyCaptured: 0,
+    alreadyClaimed: 0,
+    declined: 0,
+    expired: 0,
+    bookingGone: 0,
+    givenUp: 0,
+    stale: 0,
+  };
+
+  /**
+   * Due, still pending, and not yet taken.
+   *
+   * `status: "pending"` is doing real work here: a payment that has already completed — because the
+   * renter paid by another route, or a webhook landed first — must not be captured again, and
+   * filtering on the state about to change is the rule every job in this directory follows.
+   */
+  const candidates = await PaymentModel.find({
+    captureDueAt: { $lte: now, $gte: new Date(now.getTime() - GRACE_MS) },
+    status: "pending",
+    capturedAt: { $exists: false },
+  })
+    .select("booking payer amount currency stripePaymentIntentId captureDueAt captureAttempts chargeModel")
+    .limit(200)
+    .lean();
+
+  counts.due = candidates.length;
+
+  // Anything past the grace window is reported rather than attempted: a capture three weeks late is
+  // a case for a human, and the authorization is long dead anyway.
+  counts.stale = await PaymentModel.countDocuments({
+    captureDueAt: { $lt: new Date(now.getTime() - GRACE_MS) },
+    status: "pending",
+    capturedAt: { $exists: false },
+  });
+
+  for (const row of candidates) {
+    const id = String(row._id);
+
+    if ((row.captureAttempts ?? 0) >= MAX_ATTEMPTS) {
+      counts.givenUp += 1;
+      continue;
+    }
+
+    if (!row.stripePaymentIntentId) {
+      // Nothing to capture: the row was never taken as far as an intent. Not an error, but it must
+      // not be counted as a success either.
+      counts.declined += 1;
+      continue;
+    }
+
+    /**
+     * The booking still has to want this money. A booking cancelled between the authorization and
+     * the capture must not be charged — the cancellation path releases the hold, and if it has not
+     * run yet, capturing here would take money for a rental nobody is having.
+     */
+    const booking = await BookingModel.findById(row.booking)
+      .select("status paymentStatus")
+      .lean();
+    if (!booking || booking.status === "cancelled" || booking.status === "declined") {
+      counts.bookingGone += 1;
+      continue;
+    }
+
+    /**
+     * Claim it. `captureInitiatedAt: null` in the **filter** is what makes this a claim rather than
+     * a read — only one writer can match an unset field and set it, so two ticks cannot both reach
+     * Stripe for the same row. An `$inc` alone would have let both through, which is exactly what
+     * the first version did.
+     */
+    const claimed = await PaymentModel.findOneAndUpdate(
+      {
+        _id: row._id,
+        status: "pending",
+        capturedAt: { $exists: false },
+        $or: [{ captureInitiatedAt: null }, { captureInitiatedAt: { $exists: false } }],
+      },
+      { $set: { captureInitiatedAt: new Date() }, $inc: { captureAttempts: 1 } },
+      { new: true }
+    ).lean();
+    if (!claimed) {
+      // Somebody else has it, or it is already taken. Either way this run must not touch it.
+      counts.alreadyClaimed += 1;
+      continue;
+    }
+
+    /** Hands the row back so a later tick can retry. Only ever called on a path that did not capture. */
+    const releaseClaim = async () =>
+      PaymentModel.updateOne({ _id: row._id }, { $set: { captureInitiatedAt: null } });
+
+    try {
+      const intent = await getPaymentIntent(row.stripePaymentIntentId);
+
+      if (intent.status === "succeeded") {
+        // Already taken — the capture landed and this process did not hear about it, or a webhook
+        // did it first. Reconcile rather than charge again.
+        await PaymentModel.updateOne(
+          { _id: row._id },
+          { $set: { status: "completed", capturedAt: new Date() }, $unset: { captureError: "" } }
+        );
+        await BookingModel.updateOne({ _id: row.booking }, { $set: { paymentStatus: "paid" } });
+        counts.alreadyCaptured += 1;
+        continue;
+      }
+
+      if (intent.status === "canceled") {
+        // The hold expired or was released. There is nothing to capture and nothing to retry.
+        await PaymentModel.updateOne(
+          { _id: row._id },
+          { $set: { status: "failed", captureError: "authorization expired or was released" } }
+        );
+        await BookingModel.updateOne({ _id: row.booking }, { $set: { paymentStatus: "failed" } });
+        counts.expired += 1;
+        continue;
+      }
+
+      if (intent.status !== "requires_capture") {
+        /**
+         * Not an authorization waiting to be taken. The commonest cause is a renter who never
+         * confirmed, so the intent still says `requires_payment_method` — which is an unpaid
+         * booking, not a failed capture, and belongs to the expiry path rather than here.
+         */
+        await PaymentModel.updateOne(
+          { _id: row._id },
+          {
+            $set: {
+              captureError: `not capturable: intent is ${intent.status}`,
+              captureInitiatedAt: null,
+            },
+          }
+        );
+        counts.declined += 1;
+        continue;
+      }
+
+      const captured = await capturePaymentIntent(row.stripePaymentIntentId);
+      const cents = Math.round((row.amount ?? 0) * 100);
+
+      await PaymentModel.updateOne(
+        { _id: row._id },
+        {
+          $set: {
+            status: "completed",
+            capturedAt: new Date(),
+            stripeChargeId:
+              (captured as unknown as { latest_charge?: string }).latest_charge ?? undefined,
+          },
+          $unset: { captureError: "" },
+        }
+      );
+      await BookingModel.updateOne({ _id: row.booking }, { $set: { paymentStatus: "paid" } });
+
+      /**
+       * The ledger row goes in **after** Stripe confirmed, never before: a row saying money moved
+       * when it did not is worse than a missing row, because nothing contradicts it.
+       * `recordMoneyEvent` never throws, so a ledger failure cannot turn a successful capture into
+       * an error that gets retried into a second charge.
+       */
+      await recordMoneyEvent({
+        bookingId: row.booking,
+        paymentId: row._id,
+        type: "charge",
+        balanceEffect: "in",
+        amountCents: cents,
+        currency: String(row.currency ?? "CAD"),
+        component: "rental",
+        // The renter's card is charged, but nobody asked for it at this moment — the job did, on a
+        // schedule. `system` is the honest actor; `renter` would imply they pressed something.
+        actor: { kind: "system" },
+        stripeId: row.stripePaymentIntentId,
+        idempotencyKey: `capture-${row.stripePaymentIntentId}`,
+        reason: "Deferred capture, 48h before the rental (section 0)",
+      });
+
+      counts.captured += 1;
+      counts.capturedCents += cents;
+    } catch (err) {
+      /**
+       * A declined capture is the renter's card failing 48 hours before their rental. The error is
+       * recorded and the next tick retries; their §0 then gives them 24 hours to fix it before the
+       * booking is cancelled with no penalty to the owner. **That expiry is not built yet** — see
+       * the note in `IMPLEMENTATION_PLAN.md` — so for now the failure is durable and visible rather
+       * than acted on, which is the honest half.
+       */
+      const message = err instanceof Error ? err.message : String(err);
+      await PaymentModel.updateOne(
+        { _id: row._id },
+        { $set: { captureError: message.slice(0, 300), captureInitiatedAt: null } }
+      );
+      logger.error(
+        `[capture-due-payments] capture failed for payment ${id} on booking ${String(row.booking)}: ${message}`
+      );
+      counts.declined += 1;
+    }
+  }
+
+  return counts;
+};
+
+export const captureDuePaymentsJob: ScheduledJob = {
+  name: "capture-due-payments",
+  /**
+   * Every 15 minutes, which is the real resolution of the −48h promise. A tighter tick buys nothing
+   * — the renter cannot tell 48h00 from 48h15 — and each tick is a Stripe read per due row.
+   */
+  everyMs: 15 * 60 * 1000,
+  /** Generous: a batch of 200 captures is 200 sequential Stripe round trips in the worst case. */
+  leaseMs: 10 * 60 * 1000,
+  run: captureDuePayments,
+};
