@@ -500,16 +500,40 @@ export const quoteCancellation = (input: QuoteInput): CancellationQuote => {
       };
     }
 
-    const rentalCents = Math.round(
-      (paid.rentalCents * CANCELLATION_POLICY.PARTIAL_REFUND_PERCENT) / 100
-    );
-    // The fee is explicitly non-refundable inside 48 hours; delivery is decision 2 above.
-    const parts = { rentalCents, deliveryCents: paid.deliveryCents, feeCents: 0 };
+    const pct = CANCELLATION_POLICY.PARTIAL_REFUND_PERCENT;
+    const rentalCents = Math.round((paid.rentalCents * pct) / 100);
+
+    /**
+     * **Atussa's own cut is pro-rated too, since §1.2** — it used to be retained in full here.
+     *
+     * Their worked example is the whole specification: on a $100 rental the renter gets **$57.50**
+     * back, the owner keeps **$42.50** and **Atussa keeps $15**. Those three add to $115, the
+     * pre-tax total under the November model ($100 rental + $15 markup), so Atussa is keeping half
+     * of its $30 cut rather than all of it. Before this, the markup was refunded at 0% and Atussa
+     * retained $22.50 of a cancelled rental — more, proportionally, than on one that went ahead.
+     *
+     * The rule is now one line: **the same percentage of every part**. The tax follows on its own,
+     * because `taxRefundFor` pro-rates against whatever base is being refunded, so including the
+     * fee here is the only change the tax needs.
+     *
+     * **Delivery stays refunded in full**, which is the one part this does not pro-rate. That is a
+     * deliberate reading rather than an oversight: a delivery fee pays for a journey, and in the
+     * 24–48 hour window the journey has not been made. Their example carries no delivery, so it
+     * does not settle the question, and halving it would charge a renter for a trip nobody took.
+     * Flagged to the client.
+     *
+     * **It applies to a 2026-09 booking as well**, even though §1.2 was written against the new
+     * pricing. The tier percentages are cancellation *policy*, not pricing, and they are not stored
+     * on the booking — only the breakdown is. Keying one policy off the other model would add a
+     * second versioning axis nobody asked for, and this direction is the generous one.
+     */
+    const feeCents = Math.round((paid.feeCents * pct) / 100);
+    const parts = { rentalCents, deliveryCents: paid.deliveryCents, feeCents };
     const taxCents = taxRefundFor(paid, parts);
     const refund: RefundSplit = {
       ...parts,
       taxCents,
-      totalCents: rentalCents + paid.deliveryCents + taxCents,
+      totalCents: rentalCents + paid.deliveryCents + feeCents + taxCents,
     };
 
     return {

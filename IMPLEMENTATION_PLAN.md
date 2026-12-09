@@ -51,7 +51,7 @@ Marked here so the estimate below is only for what is left.
 
 ---
 
-## Phase A — Switches and arithmetic — **A1 and A2 done, A3 remains (2–3 days)**
+## Phase A — Switches and arithmetic — **DONE, live 2026-12-09**
 
 Nothing new is built here. This is turning on what exists and correcting what the brief changed.
 
@@ -98,7 +98,7 @@ not registered for GST/QST and does not say whether the renter pays less. This i
 the renter pay $132.22 either way. **0 of 12 owners have any tax registration recorded**, so that is
 the only path that runs. Asked 2026-12-09.
 
-### A3. Refunds now pro-rate Atussa's own commission — **2–3 days**
+### A3. Refunds now pro-rate Atussa's own commission — **DONE 2026-12-09**
 §1.2 is a real change. Today the 24–48h tier retains the full Atussa cut; their worked example
 keeps only half of it (renter back $57.50, owner keeps $42.50, **Atussa keeps $15**). The rule is
 now one line — *the same percentage of every part* — which is simpler than what we have, but it
