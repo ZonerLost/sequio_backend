@@ -34,6 +34,55 @@ export async function notifyBookingRequest(
 }
 
 /**
+ * A deferred capture declined. The renter has 24 hours to fix their card (their §0).
+ *
+ * The renter only — the owner has nothing to do about somebody else's card, and telling them a
+ * payment failed 48 hours out would read as "your rental is falling through" when it may well not.
+ * They are told only if the grace actually runs out.
+ */
+export async function notifyCaptureFailed(
+  renterId: string,
+  itemTitle: string,
+  bookingId: string
+): Promise<void> {
+  await notificationService.send({
+    userId: renterId,
+    type: "payment_failed",
+    i18n: { key: "capture_failed", params: { itemTitle } },
+    data: { bookingId, screen: "booking_detail" },
+  });
+}
+
+/**
+ * The 24 hours ran out and the booking was cancelled for non-payment.
+ *
+ * **Both parties, with different sentences.** The renter needs to know their hold is released; the
+ * owner needs to know their dates are free and that this does not count against them — an owner
+ * who reads "a booking was cancelled" and assumes it is a strike has been misinformed by us.
+ */
+export async function notifyBookingCancelledUnpaid(
+  renterId: string,
+  ownerId: string,
+  itemTitle: string,
+  bookingId: string
+): Promise<void> {
+  await Promise.all([
+    notificationService.send({
+      userId: renterId,
+      type: "booking_cancelled",
+      i18n: { key: "booking_cancelled_unpaid", params: { itemTitle } },
+      data: { bookingId, screen: "booking_detail" },
+    }),
+    notificationService.send({
+      userId: ownerId,
+      type: "booking_cancelled",
+      i18n: { key: "booking_cancelled_unpaid_owner", params: { itemTitle } },
+      data: { bookingId, screen: "booking_detail" },
+    }),
+  ]);
+}
+
+/**
  * An instant listing was booked — the owner is **told**, not asked.
  *
  * Separate from `notifyBookingRequest` on purpose. That one says somebody *wants* to rent the item

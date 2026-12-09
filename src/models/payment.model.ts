@@ -119,6 +119,16 @@ export interface IPayment extends Document {
    */
   captureError?: string;
   captureAttempts?: number;
+  /**
+   * When the renter's 24 hours to fix a declined card run out, after which the booking is cancelled
+   * with no penalty to the owner (their §0).
+   *
+   * **Set once, on the first decline, and never moved.** Writing it on every failed attempt would
+   * push the deadline forward each tick and the grace would never expire — the renter would hold an
+   * owner's dates indefinitely on a card that does not work. The write requires the field to be
+   * unset, which is what makes "once" true rather than intended.
+   */
+  captureGraceUntil?: Date;
   /** Set when a transfer was clawed back — owner cancellation after the payout had gone out. */
   transferReversedAt?: Date;
   /**
@@ -199,6 +209,7 @@ const PaymentSchema = new Schema<IPayment>(
     capturedAt: { type: Date },
     captureError: { type: String },
     captureAttempts: { type: Number, default: 0 },
+    captureGraceUntil: { type: Date },
     transferReversedAt: { type: Date },
     reversalOutstanding: { type: Number },
   },

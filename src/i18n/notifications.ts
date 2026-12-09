@@ -44,6 +44,9 @@ type MessageSet = Record<Language, Message>;
 export const FRENCH_SOURCE: Record<string, "client" | "ours"> = {
   booking_request: "client",
   instant_booking_owner: "ours",
+  capture_failed: "ours",
+  booking_cancelled_unpaid: "ours",
+  booking_cancelled_unpaid_owner: "ours",
   booking_cancelled: "client",
 };
 
@@ -74,6 +77,55 @@ export const NOTIFICATION_MESSAGES = {
       body:
         "{renterName} a réservé ton objet « {itemTitle} ». La réservation a été confirmée " +
         "automatiquement, car cette annonce accepte les réservations instantanées.",
+    },
+  },
+
+  /**
+   * A card declined 48 hours before the rental. The renter has 24 hours to fix it before the
+   * booking is cancelled — their §0 — so the message has to say what to do and by when, not just
+   * that something went wrong.
+   */
+  capture_failed: {
+    en: {
+      title: "Payment problem",
+      body: `We could not take the payment for "{itemTitle}". Please update your card within 24 hours or the booking will be cancelled.`,
+    },
+    fr: {
+      title: "Problème de paiement",
+      body:
+        "Nous n'avons pas pu prélever le paiement pour « {itemTitle} ». Mets à jour ta carte dans " +
+        "les 24 heures, sinon la réservation sera annulée.",
+    },
+  },
+
+  /** The 24 hours ran out. Told to the renter, whose card it was. */
+  booking_cancelled_unpaid: {
+    en: {
+      title: "Booking cancelled",
+      body: `Your booking for "{itemTitle}" was cancelled because the payment could not be taken. Any hold on your card has been released.`,
+    },
+    fr: {
+      title: "Réservation annulée",
+      body:
+        "Ta réservation pour « {itemTitle} » a été annulée parce que le paiement n'a pas pu être " +
+        "prélevé. Toute retenue sur ta carte a été libérée.",
+    },
+  },
+
+  /**
+   * The same event told to the owner, and deliberately a different sentence: the owner needs to
+   * know their dates are free again, and must not be left thinking they did something wrong.
+   */
+  booking_cancelled_unpaid_owner: {
+    en: {
+      title: "A booking was cancelled",
+      body: `The booking for "{itemTitle}" was cancelled because the renter's payment could not be taken. Your dates are free again, and this does not count against you.`,
+    },
+    fr: {
+      title: "Une réservation a été annulée",
+      body:
+        "La réservation pour « {itemTitle} » a été annulée parce que le paiement du locataire n'a " +
+        "pas pu être prélevé. Tes dates sont de nouveau libres, et cela ne compte pas contre toi.",
     },
   },
 

@@ -6,6 +6,8 @@ import {
   stripeConfigured,
 } from "../../helpers/stripe.helper";
 import { recordMoneyEvent } from "../../helpers/money-event.helper";
+import { ItemModel } from "../../models/item.model";
+import { notifyCaptureFailed } from "../../helpers/notification.triggers";
 import { logger } from "../../config/logger";
 import { ScheduledJob, JobResult } from "../scheduler";
 
@@ -61,6 +63,9 @@ const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
  */
 const MAX_ATTEMPTS = 6;
 
+/** Their §0: how long the renter has to fix a declined card before the booking is cancelled. */
+export const GRACE_HOURS = 24;
+
 const captureDuePayments = async (): Promise<JobResult> => {
   if (!stripeConfigured()) return { skipped: "stripe_not_configured" };
 
@@ -71,6 +76,7 @@ const captureDuePayments = async (): Promise<JobResult> => {
     capturedCents: 0,
     alreadyCaptured: 0,
     alreadyClaimed: 0,
+    graceStarted: 0,
     declined: 0,
     expired: 0,
     bookingGone: 0,
@@ -125,12 +131,13 @@ const captureDuePayments = async (): Promise<JobResult> => {
      * run yet, capturing here would take money for a rental nobody is having.
      */
     const booking = await BookingModel.findById(row.booking)
-      .select("status paymentStatus")
+      .select("status paymentStatus item owner")
       .lean();
     if (!booking || booking.status === "cancelled" || booking.status === "declined") {
       counts.bookingGone += 1;
       continue;
     }
+    const bookingItemId = booking.item;
 
     /**
      * Claim it. `captureInitiatedAt: null` in the **filter** is what makes this a claim rather than
@@ -257,6 +264,32 @@ const captureDuePayments = async (): Promise<JobResult> => {
         { _id: row._id },
         { $set: { captureError: message.slice(0, 300), captureInitiatedAt: null } }
       );
+
+      /**
+       * Start the renter's 24 hours, **once**.
+       *
+       * The filter requires `captureGraceUntil` to be unset, which is what makes "once" true rather
+       * than intended: writing it on every failed attempt would push the deadline forward each tick
+       * and the grace would never expire — a renter would hold an owner's dates indefinitely on a
+       * card that does not work. `matchedCount` tells us whether this was the first decline, which
+       * is also when the renter should be told; a message every 15 minutes is not more helpful.
+       */
+      const started = await PaymentModel.updateOne(
+        {
+          _id: row._id,
+          $or: [{ captureGraceUntil: null }, { captureGraceUntil: { $exists: false } }],
+        },
+        { $set: { captureGraceUntil: new Date(Date.now() + GRACE_HOURS * 3_600_000) } }
+      );
+      if (started.modifiedCount > 0) {
+        counts.graceStarted += 1;
+        const item = await ItemModel.findById(bookingItemId).select("title").lean();
+        notifyCaptureFailed(
+          String(row.payer),
+          item?.title ?? "your booking",
+          String(row.booking)
+        ).catch(() => {});
+      }
       logger.error(
         `[capture-due-payments] capture failed for payment ${id} on booking ${String(row.booking)}: ${message}`
       );

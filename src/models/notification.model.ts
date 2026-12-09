@@ -28,6 +28,13 @@ export const NOTIFICATION_TYPES = [
   "dispute_opened",
   "dispute_resolved",
   "payment_received",
+  /**
+   * Section 0: a deferred capture declined 48 hours before the rental, and the renter has 24 hours
+   * to fix their card. Separate from `payment_received` because an owner may reasonably want to
+   * hear about money arriving and not about somebody else's card failing — and the admin panel
+   * builds its mute list from this array, so a shared type could not be muted independently.
+   */
+  "payment_failed",
   "item_added",
   "account_created",
   "identity_verified",

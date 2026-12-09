@@ -4,6 +4,7 @@ import { releaseOwnerPayoutsJob } from "./jobs/release-owner-payouts.job";
 import { advanceBookingStatesJob } from "./jobs/advance-booking-states.job";
 import { returnPhotoReminderJob } from "./jobs/return-photo-reminder.job";
 import { captureDuePaymentsJob } from "./jobs/capture-due-payments.job";
+import { expireUnpaidCapturesJob } from "./jobs/expire-unpaid-captures.job";
 
 /**
  * The one place jobs are registered.
@@ -15,9 +16,8 @@ import { captureDuePaymentsJob } from "./jobs/capture-due-payments.job";
  * Coming, and the reason this exists at all (see IMPLEMENTATION_PLAN.md):
  *   - release a security-deposit hold 24h after return when no claim was opened
  *   - the 12h / 22h / 24h inspection reminders
- *   - the 24-hour grace on a FAILED capture, after which the booking is cancelled with no penalty
- *     to the owner (their §0). `capture-due-payments` records the failure durably today and acts
- *     on it not at all, which is the half that is honest rather than the half that is finished.
+ *   - a SetupIntent for the third charge window, so a booking more than 7 days out can save a card
+ *     rather than being charged at booking time as it still is.
  *
  * Those three all count against the **claim window**, so they wait on the deposit and claims
  * modules, which wait in turn on the client's authorization-timing decision.
@@ -57,6 +57,18 @@ export const initScheduler = async (): Promise<void> => {
    * on confirmation — so `due: 0` is the normal reading today and not evidence of a problem.
    */
   registerJob(captureDuePaymentsJob);
+  /**
+   * The other half of a failed capture: their §0's *"give them 24 hours, then cancel with no
+   * penalty to the owner"*.
+   *
+   * **This is the only job here that ends something somebody was expecting**, so its guards matter
+   * more than its action: the grace must have genuinely run out, the payment must still be unpaid,
+   * the booking must still be live, and the hold is released before the booking is closed. It
+   * writes no owner-cancellation row and no strike — the owner did not choose this, and the absence
+   * of the row is what makes "no penalty" true by construction rather than by a flag somebody can
+   * forget.
+   */
+  registerJob(expireUnpaidCapturesJob);
   await startScheduler();
 };
 
