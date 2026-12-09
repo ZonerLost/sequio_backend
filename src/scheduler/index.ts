@@ -5,6 +5,7 @@ import { advanceBookingStatesJob } from "./jobs/advance-booking-states.job";
 import { returnPhotoReminderJob } from "./jobs/return-photo-reminder.job";
 import { captureDuePaymentsJob } from "./jobs/capture-due-payments.job";
 import { expireUnpaidCapturesJob } from "./jobs/expire-unpaid-captures.job";
+import { placeDepositHoldsJob } from "./jobs/place-deposit-holds.job";
 
 /**
  * The one place jobs are registered.
@@ -69,6 +70,19 @@ export const initScheduler = async (): Promise<void> => {
    * forget.
    */
   registerJob(expireUnpaidCapturesJob);
+  /**
+   * Section 2: holds the security deposit once a booking is paid.
+   *
+   * **A job rather than a call after each payment**, because a booking becomes `paid` in six
+   * places — three in `payment.service.ts` and three in `capture-due-payments` — and hanging the
+   * hold off each is the "second list of call sites to keep in step" problem that keeps biting
+   * here. One that forgets is a rental with no deposit behind it and nothing saying so. The cost is
+   * up to fifteen minutes between payment and hold, which is the right trade.
+   *
+   * It reports `noDeposit` for most bookings today: only 3 of 28 listings carry an owner-set
+   * amount, so `placed: 0` is the normal reading and not evidence of a problem.
+   */
+  registerJob(placeDepositHoldsJob);
   await startScheduler();
 };
 

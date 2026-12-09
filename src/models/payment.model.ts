@@ -127,6 +127,15 @@ export interface IPayment extends Document {
   savedCardCharge?: boolean;
   /** The stored card this row will be charged against. Only set for `savedCardCharge`. */
   chargePaymentMethodId?: string;
+  /**
+   * The card this payment was actually made with, saved by `setup_future_usage` so the **security
+   * deposit** can be held against it afterwards.
+   *
+   * Read from the succeeded PaymentIntent rather than from the client, and stored here rather than
+   * only in `SavedPaymentMethod` because this is the card *this renter used for this booking* —
+   * which is the one a deposit should be held on, not whichever card happens to be their default.
+   */
+  stripePaymentMethodId?: string;
   /** When Stripe confirmed the hold. Absent on an ordinary immediate charge. */
   authorizedAt?: Date;
   /** When the capture job should take the money: the rental start minus 48 hours. */
@@ -228,6 +237,7 @@ const PaymentSchema = new Schema<IPayment>(
     payoutError: { type: String },
     payoutAttempts: { type: Number, default: 0 },
     savedCardCharge: { type: Boolean },
+    stripePaymentMethodId: { type: String },
     chargePaymentMethodId: { type: String },
     captureInitiatedAt: { type: Date, default: null },
     authorizedAt: { type: Date },

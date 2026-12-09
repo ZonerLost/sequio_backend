@@ -1,6 +1,7 @@
 import { PaymentRepository } from "../repository/payment.repository";
 import { ItemRepository } from "../repository/item.repository";
 import { chargeWindowFor, isDeferredCharge } from "../helpers/charge-window.helper";
+import { depositFor } from "../helpers/deposit.helper";
 import { BookingRepository } from "../repository/booking.repository";
 import { UserRepository } from "../repository/user.repository";
 import { AppError } from "../middleware/error.middleware";
@@ -222,6 +223,33 @@ export class PaymentService {
      * five hours in Montreal and, across midnight, a whole day (DO-NOT #16).
      */
     const listing = await itemRepo.findById(getId(booking.item));
+
+    /**
+     * A customer, but only when this booking will actually need a deposit held.
+     *
+     * Creating one for every charge would make a Stripe customer for every renter whether or not a
+     * deposit is ever involved — and of 28 listings only 3 carry an owner-set amount, so that would
+     * be clutter at a third party for the overwhelming majority. `ownerSetAmount` is the test, not
+     * a non-zero `depositAmount`, because a stored `0` is the schema default rather than a choice.
+     *
+     * Never fatal: a renter must not be unable to pay because Stripe would not make a customer.
+     * Without one the card is simply not saved, and the deposit job reports the booking as having
+     * no card to hold against rather than silently holding nothing.
+     */
+    let depositCustomerId: string | undefined;
+    try {
+      const d = depositFor(
+        booking as never,
+        (listing?.depositAmount as number | undefined) ?? null,
+        (listing?.location as never) ?? null
+      );
+      if (d.ownerSetAmount) depositCustomerId = await this.ensureStripeCustomer(payerId);
+    } catch (err) {
+      logger.warn(
+        `[payments] could not prepare a customer for the deposit on booking ${bookingId}: ` +
+          `${err instanceof Error ? err.message : String(err)}`
+      );
+    }
     const charge = chargeWindowFor(
       booking as never,
       (listing?.location as never) ?? null
@@ -238,6 +266,20 @@ export class PaymentService {
        * a SetupIntent flow exists.
        */
       ...(deferred ? { captureMethod: "manual" as const } : {}),
+      /**
+       * **Save the card as part of paying**, so the security deposit can be held afterwards.
+       *
+       * A deposit is a hold placed once the rental is paid, and a hold needs a reusable payment
+       * method. The only other source of one is the separate `SetupIntent` screen, which the app
+       * has not built — so without this the deposit would wait on that screen even though the
+       * renter has just paid successfully with a perfectly good card.
+       *
+       * Stripe presents the mandate text in its own payment sheet, so the renter's consent is
+       * collected where it belongs rather than by us. The customer is created lazily here for the
+       * same reason it is anywhere else: a row at Stripe for somebody who never rents is clutter.
+       */
+      customerId: depositCustomerId,
+      ...(depositCustomerId ? { setupFutureUsage: "off_session" as const } : {}),
       // Both omitted under `platform`: naming a destination is what makes Stripe move the money at
       // capture, which is precisely what this model exists to avoid.
       ...(chargeModel === "destination"
@@ -491,6 +533,20 @@ export class PaymentService {
         stripePaymentIntentId: intent.id,
         externalReference: intent.id,
         ...(intent.latest_charge ? { stripeChargeId: intent.latest_charge } : {}),
+        /**
+         * The card this was paid with, kept so the **security deposit** can be held against it.
+         *
+         * Only present when the charge carried `setup_future_usage`, which it does when the listing
+         * has a deposit. Stored even though `SavedPaymentMethod` may also gain a row: this is the
+         * card *this renter used for this booking*, which is the one a deposit should be held on
+         * rather than whichever card happens to be their default.
+         */
+        ...((intent as unknown as { payment_method?: string }).payment_method
+          ? {
+              stripePaymentMethodId: (intent as unknown as { payment_method?: string })
+                .payment_method,
+            }
+          : {}),
       });
 
       // The booking has to carry this too, or a client cannot tell a paid booking from an unpaid one

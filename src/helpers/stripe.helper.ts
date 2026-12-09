@@ -438,6 +438,20 @@ export const createPaymentIntent = async (params: {
   paymentMethodId?: string;
   offSession?: boolean;
   confirm?: boolean;
+  /**
+   * Saves the card used for this charge so it can be charged again later without the renter
+   * present — which is what makes the **security deposit** possible.
+   *
+   * A deposit is a hold placed after the rental is paid, and a hold needs a reusable payment
+   * method. Without this the only card Atussa could reuse would be one saved through the separate
+   * `SetupIntent` screen, which the app has not built — so the deposit would wait on that screen
+   * even though the renter has just successfully paid with a perfectly good card.
+   *
+   * Requires `customerId`: Stripe attaches the saved card to a customer, and without one there is
+   * nothing for it to belong to. Stripe shows the renter the mandate text in its own payment sheet,
+   * so the consent is handled where it should be rather than by us.
+   */
+  setupFutureUsage?: "off_session" | "on_session";
   metadata?: Record<string, string>;
   idempotencyKey?: string;
 }): Promise<StripePaymentIntent> => {
@@ -455,6 +469,11 @@ export const createPaymentIntent = async (params: {
   if (params.paymentMethodId) payload.payment_method = params.paymentMethodId;
   if (params.offSession) payload.off_session = "true";
   if (params.confirm) payload.confirm = "true";
+  // Only meaningful with a customer — Stripe has nowhere to attach the card otherwise, and sending
+  // it alone is an error rather than a no-op.
+  if (params.setupFutureUsage && params.customerId) {
+    payload.setup_future_usage = params.setupFutureUsage;
+  }
 
   if (params.transferGroup) payload.transfer_group = params.transferGroup;
 

@@ -152,6 +152,32 @@ export interface IBooking extends Document {
    * rather than derived from the Payment collection so listing bookings stays one query.
    */
   paymentStatus: PaymentLifecycleStatus;
+  /**
+   * The security deposit held against this booking — section 2.
+   *
+   * **A sibling of `pricing`, never part of it.** A hold reserves credit and moves no money, so
+   * folding the amount into `pricing.totalAmount` would charge the renter for it — which is what
+   * pre-2026-09 bookings did with their $100 and why one of those breakdowns still cannot be
+   * apportioned for a partial cancellation.
+   *
+   * Absent means no hold was ever placed, which is the normal state: only 3 of 28 listings carry an
+   * owner-set deposit. Read it with that in mind rather than filtering on `status: "none"`.
+   */
+  depositHold?: {
+    amountCents: number;
+    /** The Stripe PaymentIntent holding it. Manual capture, so nothing is taken until it is. */
+    intentId?: string;
+    status: "pending" | "authorized" | "released" | "captured" | "failed";
+    authorizedAt?: Date;
+    /** When the hold must stay valid until: the rental's end plus the claim window. */
+    holdUntil?: Date;
+    releasedAt?: Date;
+    /** What was actually taken, if a claim was settled against it. One capture, never two. */
+    capturedCents?: number;
+    capturedAt?: Date;
+    lastError?: string;
+    attempts?: number;
+  };
   handover?: {
     at?: Date;
     confirmedBy?: Types.ObjectId;
@@ -332,6 +358,29 @@ const BookingSchema = new Schema<IBooking>(
     },
     // Bookings written before 2026-10-07 have no value here. A reader must treat a missing
     // paymentStatus as "unpaid" rather than assuming the default was applied retroactively.
+    depositHold: {
+      amountCents: { type: Number },
+      intentId: { type: String },
+      status: {
+        type: String,
+        enum: ["pending", "authorized", "released", "captured", "failed"],
+      },
+      authorizedAt: { type: Date },
+      holdUntil: { type: Date },
+      releasedAt: { type: Date },
+      capturedCents: { type: Number },
+      capturedAt: { type: Date },
+      lastError: { type: String },
+      /**
+       * **No `default`, deliberately.** A default on a nested path makes mongoose materialise the
+       * whole `depositHold` object on every booking, so every read returned
+       * `depositHold: { attempts: 0 }` — a deposit block that means nothing, on bookings that have
+       * no deposit and never will. The candidate queries still worked, because they filter on
+       * `depositHold.status` which has no default, so this was invisible except to a client reading
+       * the field. Same family as DO-NOT #13: a default is for a value somebody supplies.
+       */
+      attempts: { type: Number },
+    },
     paymentStatus: {
       type: String,
       enum: PAYMENT_LIFECYCLE_STATUSES,
@@ -417,5 +466,19 @@ const BookingSchema = new Schema<IBooking>(
 BookingSchema.index({ renter: 1, status: 1 });
 BookingSchema.index({ owner: 1, status: 1 });
 BookingSchema.index({ item: 1, startDate: 1, endDate: 1 });
+
+/**
+ * The two deposit jobs' queries: holds to place, and holds to release.
+ *
+ * Partial on `depositHold.status` existing, because it is absent on every booking written before
+ * section 2 — which is all of them — and an unpartitioned index would carry the whole collection to
+ * serve a query that wants a handful of rows.
+ */
+BookingSchema.index(
+  { "depositHold.status": 1, "depositHold.holdUntil": 1 },
+  { partialFilterExpression: { "depositHold.status": { $exists: true } }, name: "deposit_holds" }
+);
+/** Bookings that are paid and still need a hold placed — the other half of the same work. */
+BookingSchema.index({ paymentStatus: 1, status: 1 }, { name: "paid_live_bookings" });
 
 export const BookingModel = mongoose.model<IBooking>("Booking", BookingSchema);
