@@ -44,6 +44,7 @@ type MessageSet = Record<Language, Message>;
 export const FRENCH_SOURCE: Record<string, "client" | "ours"> = {
   booking_request: "client",
   instant_booking_owner: "ours",
+  deposit_released: "ours",
   capture_failed: "ours",
   booking_cancelled_unpaid: "ours",
   booking_cancelled_unpaid_owner: "ours",
@@ -126,6 +127,26 @@ export const NOTIFICATION_MESSAGES = {
       body:
         "La réservation pour « {itemTitle} » a été annulée parce que le paiement du locataire n'a " +
         "pas pu être prélevé. Tes dates sont de nouveau libres, et cela ne compte pas contre toi.",
+    },
+  },
+
+  /**
+   * The deposit hold was released. Worth telling the renter explicitly: a hold the bank drops
+   * quietly a week later is, from their side, indistinguishable from Atussa keeping their money.
+   *
+   * `money` rather than `params` for the amount, so it is formatted in the recipient's own locale —
+   * `200,00 $` in French, with the non-breaking space before the symbol.
+   */
+  deposit_released: {
+    en: {
+      title: "Deposit released",
+      body: `The {amount} hold for "{itemTitle}" has been released. It may take a few days for your bank to show it.`,
+    },
+    fr: {
+      title: "Dépôt libéré",
+      body:
+        "La retenue de {amount} pour « {itemTitle} » a été libérée. Ta banque peut prendre " +
+        "quelques jours à l'afficher.",
     },
   },
 

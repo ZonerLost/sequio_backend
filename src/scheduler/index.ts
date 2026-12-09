@@ -6,6 +6,7 @@ import { returnPhotoReminderJob } from "./jobs/return-photo-reminder.job";
 import { captureDuePaymentsJob } from "./jobs/capture-due-payments.job";
 import { expireUnpaidCapturesJob } from "./jobs/expire-unpaid-captures.job";
 import { placeDepositHoldsJob } from "./jobs/place-deposit-holds.job";
+import { releaseDepositHoldsJob } from "./jobs/release-deposit-holds.job";
 
 /**
  * The one place jobs are registered.
@@ -15,7 +16,6 @@ import { placeDepositHoldsJob } from "./jobs/place-deposit-holds.job";
  * are not optional, because these jobs will shortly be releasing deposits and paying owners.
  *
  * Coming, and the reason this exists at all (see IMPLEMENTATION_PLAN.md):
- *   - release a security-deposit hold 24h after return when no claim was opened
  *   - the 12h / 22h / 24h inspection reminders
  *   - a SetupIntent for the third charge window, so a booking more than 7 days out can save a card
  *     rather than being charged at booking time as it still is.
@@ -83,6 +83,16 @@ export const initScheduler = async (): Promise<void> => {
    * amount, so `placed: 0` is the normal reading and not evidence of a problem.
    */
   registerJob(placeDepositHoldsJob);
+  /**
+   * Releases the deposit when nothing was claimed — the half the renter actually feels. Without it
+   * a hold sits on their card until the bank quietly drops it, which from their side looks exactly
+   * like Atussa keeping the money.
+   *
+   * **An open dispute blocks it**, which is where claims live now that the client has confirmed
+   * claims are part of the existing Disputes section. Releasing a hold while a claim is live would
+   * settle the case in the renter's favour before anybody decided anything.
+   */
+  registerJob(releaseDepositHoldsJob);
   await startScheduler();
 };
 

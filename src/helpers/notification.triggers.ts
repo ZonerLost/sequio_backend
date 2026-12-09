@@ -83,6 +83,34 @@ export async function notifyBookingCancelledUnpaid(
 }
 
 /**
+ * The deposit hold was released.
+ *
+ * The renter only — the owner has nothing to do about it, and telling them "the deposit is gone"
+ * would read as a loss rather than the ordinary end of a rental that went fine.
+ *
+ * The amount goes through `money` so it is formatted in the recipient's locale: cents in, a
+ * formatted figure out. Passing a pre-formatted string would mean choosing a language at the call
+ * site, which is the mistake `send()` takes `i18n` to avoid.
+ */
+export async function notifyDepositReleased(
+  renterId: string,
+  itemTitle: string,
+  amountCents: number,
+  bookingId: string
+): Promise<void> {
+  await notificationService.send({
+    userId: renterId,
+    type: "payment_received",
+    i18n: {
+      key: "deposit_released",
+      params: { itemTitle },
+      money: { amount: amountCents },
+    },
+    data: { bookingId, screen: "booking_detail" },
+  });
+}
+
+/**
  * An instant listing was booked — the owner is **told**, not asked.
  *
  * Separate from `notifyBookingRequest` on purpose. That one says somebody *wants* to rent the item
