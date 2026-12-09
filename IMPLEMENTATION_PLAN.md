@@ -129,7 +129,7 @@ scheduler work.
 
 ---
 
-## Phase C — Security deposit (3 weeks)
+## Phase C — Security deposit — **amount, window, warning, hold and release done; the capture waits on D/E**
 
 §2, and the largest single piece. Blocked on A1.
 
@@ -150,7 +150,7 @@ renewal can be declined. The brief accepts this.
 
 ---
 
-## Phase D — Late returns and items not returned (2½ weeks)
+## Phase D — Late returns — **the ladder is built; the extension, reminders and escalation are not**
 
 §3. Depends on C, because every fee here is taken from the deposit and capped by it.
 
