@@ -56,12 +56,10 @@ FOUR THINGS WE NEED FROM YOU
 
 2. OWNERS NEED TO FINISH THEIR STRIPE SIGN-UP.
 
-   You now have 21 owners and none of them has completed it. That means money is
+   You have 12 owners and none of them has completed it. That means money is
    collecting safely at Atussa but cannot reach any of them. Nobody can do this
    for them - each owner has to accept Stripe's terms themselves, so it is worth
    contacting them directly.
-
-   This one gets more pressing as you grow. It was 12 owners last week.
 
 3. ONE QUESTION ABOUT TAX.
 
@@ -73,7 +71,7 @@ FOUR THINGS WE NEED FROM YOU
    renter pays the same $132.22 and Atussa sends the full $17.22 of tax to the
    government.
 
-   This is not a rare case: none of your 21 owners has a tax number recorded, so
+   This is not a rare case: none of your 12 owners has a tax number recorded, so
    it is the only situation that happens right now. If we have it the wrong way
    round, we are collecting the right amount but sending the wrong tax on every
    booking.
@@ -88,7 +86,7 @@ FOUR THINGS WE NEED FROM YOU
 
 A NOTE ON DEPOSITS
 
-   Only 3 of your 37 listings have a deposit amount set by the owner. The rest
+   Only 3 of your 28 listings have a deposit amount set by the owner. The rest
    have nothing, which the system treats as "the owner was never asked" rather
    than "this item needs no deposit".
 
