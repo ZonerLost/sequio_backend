@@ -1055,6 +1055,44 @@
           }
         },
         {
+          "name": "The missing item turned up",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/bookings/:id/item-returned",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "bookings",
+                ":id",
+                "item-returned"
+              ]
+            },
+            "description": "Section 3's *\"reversible if the item turns up\"*. Lifts the renter's block and closes the case.\n\n**It does not undo a capture.** A captured deposit is money that has moved, and giving it back is a refund decided against what was actually owed — an item three days late may well leave some of the late fee standing. The response carries `depositAlreadyCaptured` and `capturedCents` so nobody reading \"unblocked\" assumes the money question is settled too; refunds go through `PUT /admin/payments/{id}/refund`.\n\nThe block is **unset** rather than dated, so a lifted block leaves nothing behind claiming the renter was ever blocked permanently.\n"
+          }
+        },
+        {
           "name": "Hold an owner's pending payouts",
           "request": {
             "method": "PUT",
@@ -2503,6 +2541,43 @@
                 "withdraw"
               ]
             }
+          }
+        },
+        {
+          "name": "Report that the item has not been returned",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/bookings/:id/not-returned",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings",
+                ":id",
+                "not-returned"
+              ]
+            },
+            "description": "Section 3. **Owner only, and only an hour after the rental was due back** — earlier than that is a renter who is slightly late, not a missing item. The threshold is deliberately the same as the one where late fees stop being free, so an owner is never charged nothing *and* unable to say anything.\n\n**This opens the case and nothing else.** It does not block the renter and does not touch the deposit — those happen 24 hours later, automatically, because an owner should not be able to block somebody's account by pressing a button.\n\nThe case is created as a **Dispute** with reason `item_not_returned`, not a separate record. That is what gets the evidence upload, the administrator queue, and — most importantly — the interlock that stops `release-deposit-holds` releasing the deposit while the case is open.\n\nAfter 24 hours the renter is blocked from renting (not banned — §7.4 made closing an account a recorded human decision) and the deposit is settled for what the late-fee ladder says is **owed**, capped by the hold. Two days late on a $25/day item is $50, not the whole deposit. All of it is reversible through `PUT /admin/bookings/{id}/item-returned`.\n"
           }
         }
       ]

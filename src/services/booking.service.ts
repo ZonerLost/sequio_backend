@@ -177,6 +177,27 @@ export class BookingService {
      */
     await identityService.requireVerified(renterId, "first_booking");
 
+    /**
+     * Section 3: a renter who has not returned somebody's item cannot rent another one.
+     *
+     * Checked here rather than at login, for the same reason every other gate in this codebase is:
+     * locking somebody out of their own account is a different and larger act than stopping them
+     * taking on a new obligation, and their brief calls this *"reversible if the item turns up"*.
+     *
+     * The message names the reason, because a renter refused with no explanation will contact
+     * support instead of returning the item — which is the one thing this block exists to prompt.
+     */
+    const blockedRenter = await UserModel.findById(renterId)
+      .select("rentingBlockedSince rentingBlockedReason")
+      .lean();
+    if (blockedRenter?.rentingBlockedSince) {
+      throw new AppError(
+        blockedRenter.rentingBlockedReason ||
+          "You cannot book while an item from a previous rental has not been returned.",
+        HTTP_STATUS.FORBIDDEN
+      );
+    }
+
     const item = await itemRepo.findById(data.itemId);
     if (!item) throw new AppError("Item not found", HTTP_STATUS.NOT_FOUND);
     if (!item.isActive || !item.availability.isAvailable) {

@@ -11,6 +11,8 @@ import {
 } from "../validators/account-action.validator";
 import { publishLegalVersionSchema } from "../validators/legal.validator";
 import { LegalController } from "../controllers/legal.controller";
+import { BookingController } from "../controllers/booking.controller";
+import { markItemReturnedSchema } from "../validators/booking.validator";
 import {
   createCategorySchema,
   updateCategorySchema,
@@ -33,6 +35,7 @@ import {
 const router = Router();
 const legalCtrl = new LegalController();
 const ctrl = new AdminController();
+const bookingCtrl = new BookingController();
 
 const adminGuard = [authenticate, authorize("admin")];
 
@@ -256,6 +259,22 @@ router.put(
   ...adminGuard,
   validate(decideListingReviewSchema),
   ctrl.decideListingReview.bind(ctrl)
+);
+
+/**
+ * Section 3's *"reversible if the item turns up"*. Admin only, because it lifts a renter's block and
+ * closes a case.
+ *
+ * It does **not** undo a capture. A captured deposit is money that has moved, and giving it back is
+ * a refund decided against what was actually owed — an item three days late may well leave some of
+ * the late fee standing. The response says plainly whether a capture happened, so an administrator
+ * reading "unblocked" does not assume the money question is settled too.
+ */
+router.put(
+  "/bookings/:id/item-returned",
+  ...adminGuard,
+  validate(markItemReturnedSchema),
+  bookingCtrl.markItemReturned.bind(bookingCtrl)
 );
 
 // ── Payments ──────────────────────────────────────────────

@@ -151,6 +151,25 @@ const UserSchema = new Schema<IUser>(
      * other people, message, and manage their listings.
      */
     ownerSuspendedUntil: { type: Date },
+    /**
+     * Set when a renter has not returned an item — section 3's *"after 24 hours the renter's
+     * account is blocked"*.
+     *
+     * **A date, not a flag**, like `ownerSuspendedUntil` and `payoutsFrozenAt`: when it started is
+     * the first thing anybody reviewing the case asks. Absent means not blocked (DO-NOT #13).
+     *
+     * **Deliberately not `isBanned`.** Section 7.4 made closing an account a recorded human decision
+     * — *"staff decide by hand, after talking with the member"*, with a required reason and note on
+     * an append-only record. This is automatic and their brief says it is *"reversible if the item
+     * turns up"*, so it must not borrow the machinery built for the opposite kind of decision. It
+     * stops them renting; it does not close their account.
+     *
+     * There is no `...Until`, because this does not lapse on its own. The item is either back or it
+     * is not.
+     */
+    rentingBlockedSince: { type: Date },
+    /** Why, in words a renter can be shown. A block with no stated reason is indefensible. */
+    rentingBlockedReason: { type: String },
     ownerSuspendedAt: { type: Date },
     lastLoginAt: { type: Date },
     fcmToken: { type: String },

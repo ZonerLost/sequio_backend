@@ -178,3 +178,19 @@ export const bookingQuerySchema = Joi.object({
   page: Joi.number().integer().min(1).default(1),
   limit: Joi.number().integer().min(1).max(50).default(10),
 });
+
+/**
+ * Section 3's "item not returned" report. The description is optional — an owner pressing this has
+ * already said the important thing by pressing it, and demanding prose before they can report a
+ * missing item would delay the one message that might get it back.
+ */
+export const reportNotReturnedSchema = Joi.object({
+  description: Joi.string().trim().max(2000).allow("", null).optional(),
+});
+
+/** Marking the item as having turned up. The note is required: it closes a case and lifts a block. */
+export const markItemReturnedSchema = Joi.object({
+  note: Joi.string().trim().min(10).max(1000).required().messages({
+    "string.min": "Say what happened in at least 10 characters — this closes a case and lifts a block.",
+  }),
+});

@@ -802,3 +802,109 @@
  *       404:
  *         description: No pending request of yours on this booking
  */
+
+/**
+ * @swagger
+ * /bookings/{id}/not-returned:
+ *   post:
+ *     tags: [Bookings]
+ *     summary: Report that the item has not been returned
+ *     description: >
+ *       Section 3. **Owner only, and only an hour after the rental was due back** — earlier than
+ *       that is a renter who is slightly late, not a missing item. The threshold is deliberately the
+ *       same as the one where late fees stop being free, so an owner is never charged nothing *and*
+ *       unable to say anything.
+ *
+ *
+ *       **This opens the case and nothing else.** It does not block the renter and does not touch
+ *       the deposit — those happen 24 hours later, automatically, because an owner should not be
+ *       able to block somebody's account by pressing a button.
+ *
+ *
+ *       The case is created as a **Dispute** with reason `item_not_returned`, not a separate record.
+ *       That is what gets the evidence upload, the administrator queue, and — most importantly — the
+ *       interlock that stops `release-deposit-holds` releasing the deposit while the case is open.
+ *
+ *
+ *       After 24 hours the renter is blocked from renting (not banned — §7.4 made closing an account
+ *       a recorded human decision) and the deposit is settled for what the late-fee ladder says is
+ *       **owed**, capped by the hold. Two days late on a $25/day item is $50, not the whole deposit.
+ *       All of it is reversible through `PUT /admin/bookings/{id}/item-returned`.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               description:
+ *                 type: string
+ *                 maxLength: 2000
+ *                 description: >
+ *                   Optional. An owner pressing this has already said the important thing by
+ *                   pressing it, and demanding prose first would delay the message that might get
+ *                   the item back.
+ *     responses:
+ *       201:
+ *         description: Case opened. Carries the dispute id and when the escalation falls due.
+ *       400:
+ *         description: Too soon, or the booking was cancelled.
+ *       403:
+ *         description: Not the owner.
+ *       409:
+ *         description: Already reported.
+ */
+
+/**
+ * @swagger
+ * /admin/bookings/{id}/item-returned:
+ *   put:
+ *     tags: [Admin]
+ *     summary: The missing item turned up
+ *     description: >
+ *       Section 3's *"reversible if the item turns up"*. Lifts the renter's block and closes the
+ *       case.
+ *
+ *
+ *       **It does not undo a capture.** A captured deposit is money that has moved, and giving it
+ *       back is a refund decided against what was actually owed — an item three days late may well
+ *       leave some of the late fee standing. The response carries `depositAlreadyCaptured` and
+ *       `capturedCents` so nobody reading "unblocked" assumes the money question is settled too;
+ *       refunds go through `PUT /admin/payments/{id}/refund`.
+ *
+ *
+ *       The block is **unset** rather than dated, so a lifted block leaves nothing behind claiming
+ *       the renter was ever blocked permanently.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [note]
+ *             properties:
+ *               note:
+ *                 type: string
+ *                 minLength: 10
+ *                 maxLength: 1000
+ *                 description: What happened. Required — this closes a case and lifts a block.
+ *     responses:
+ *       200:
+ *         description: Block lifted and case closed.
+ *       400:
+ *         description: This item was never reported as not returned.
+ *       403:
+ *         description: Not an administrator.
+ */

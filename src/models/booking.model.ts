@@ -163,6 +163,28 @@ export interface IBooking extends Document {
    * Absent means no hold was ever placed, which is the normal state: only 3 of 28 listings carry an
    * owner-set deposit. Read it with that in mind rather than filtering on `status: "none"`.
    */
+  /**
+   * Section 3's "item not returned" case. Absent means it was never reported, which is the normal
+   * state — so read it as an absence rather than filtering on a status (DO-NOT #13).
+   *
+   * The case itself is a **Dispute**, not a second table: the client confirmed claims live there,
+   * `item_not_returned` was already one of its reasons, and `release-deposit-holds` already refuses
+   * to release a hold while a dispute is open. A separate table would have needed that interlock
+   * written again, and forgetting it would release the deposit out from under the case.
+   */
+  notReturned?: {
+    reportedAt?: Date;
+    reportedBy?: mongoose.Types.ObjectId;
+    dispute?: mongoose.Types.ObjectId;
+    /** When the block and the deposit settlement fall due: 24 hours after the report. */
+    escalatesAt?: Date;
+    hoursLateAtReport?: number;
+    escalatedAt?: Date;
+    /** Set when the item turned up. The block is lifted; a capture is not undone by this. */
+    resolvedAt?: Date;
+    resolvedBy?: mongoose.Types.ObjectId;
+    resolutionNote?: string;
+  };
   depositHold?: {
     amountCents: number;
     /** The Stripe PaymentIntent holding it. Manual capture, so nothing is taken until it is. */
@@ -358,6 +380,17 @@ const BookingSchema = new Schema<IBooking>(
     },
     // Bookings written before 2026-10-07 have no value here. A reader must treat a missing
     // paymentStatus as "unpaid" rather than assuming the default was applied retroactively.
+    notReturned: {
+      reportedAt: { type: Date },
+      reportedBy: { type: Schema.Types.ObjectId, ref: "User" },
+      dispute: { type: Schema.Types.ObjectId, ref: "Dispute" },
+      escalatesAt: { type: Date },
+      hoursLateAtReport: { type: Number },
+      escalatedAt: { type: Date },
+      resolvedAt: { type: Date },
+      resolvedBy: { type: Schema.Types.ObjectId, ref: "User" },
+      resolutionNote: { type: String },
+    },
     depositHold: {
       amountCents: { type: Number },
       intentId: { type: String },
@@ -480,5 +513,18 @@ BookingSchema.index(
 );
 /** Bookings that are paid and still need a hold placed — the other half of the same work. */
 BookingSchema.index({ paymentStatus: 1, status: 1 }, { name: "paid_live_bookings" });
+
+/**
+ * The escalation job's query: reported, not yet escalated, and due.
+ *
+ * Partial on `notReturned.escalatesAt` existing, which it does for a handful of bookings at most.
+ */
+BookingSchema.index(
+  { "notReturned.escalatesAt": 1, "notReturned.escalatedAt": 1 },
+  {
+    partialFilterExpression: { "notReturned.escalatesAt": { $exists: true } },
+    name: "not_returned_escalations",
+  }
+);
 
 export const BookingModel = mongoose.model<IBooking>("Booking", BookingSchema);

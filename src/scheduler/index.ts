@@ -7,6 +7,7 @@ import { captureDuePaymentsJob } from "./jobs/capture-due-payments.job";
 import { expireUnpaidCapturesJob } from "./jobs/expire-unpaid-captures.job";
 import { placeDepositHoldsJob } from "./jobs/place-deposit-holds.job";
 import { releaseDepositHoldsJob } from "./jobs/release-deposit-holds.job";
+import { escalateNotReturnedJob } from "./jobs/escalate-not-returned.job";
 
 /**
  * The one place jobs are registered.
@@ -93,6 +94,21 @@ export const initScheduler = async (): Promise<void> => {
    * settle the case in the renter's favour before anybody decided anything.
    */
   registerJob(releaseDepositHoldsJob);
+  /**
+   * Section 3: 24 hours after an item is reported missing, block the renter from renting and settle
+   * the deposit for what the late-fee ladder says is owed.
+   *
+   * **The most consequential job here** — it takes money and stops somebody using the product, on a
+   * timer, with no human looking. So it does the smallest version of each thing their brief asks
+   * for: blocked from renting rather than banned (§7.4 made closing an account a recorded human
+   * decision, and this is neither), and the deposit settled for what is *owed* rather than for the
+   * whole hold. A renter two days late on a $25/day item owes two days, not the $200 their owner
+   * happened to ask for.
+   *
+   * An item that turned up in the meantime is skipped, checked in the claim filter — blocking
+   * somebody over an item already back is the worst outcome available here.
+   */
+  registerJob(escalateNotReturnedJob);
   await startScheduler();
 };
 

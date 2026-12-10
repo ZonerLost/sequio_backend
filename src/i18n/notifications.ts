@@ -46,6 +46,7 @@ export const FRENCH_SOURCE: Record<string, "client" | "ours"> = {
   instant_booking_owner: "ours",
   deposit_released: "ours",
   deposit_settled: "ours",
+  item_not_returned: "ours",
   capture_failed: "ours",
   booking_cancelled_unpaid: "ours",
   booking_cancelled_unpaid_owner: "ours",
@@ -168,6 +169,28 @@ export const NOTIFICATION_MESSAGES = {
       body:
         "{amount} a été prélevé de ton dépôt pour « {itemTitle} » ({reason}). {released} a été " +
         "libéré.",
+    },
+  },
+
+  /**
+   * The owner has reported the item as not returned, and the renter has a stated number of hours
+   * before their account is blocked and the deposit settled.
+   *
+   * **It says what to do and by when**, because the whole purpose of this message is to get the item
+   * back. "Your account will be blocked" with no action attached is a threat; "return it or contact
+   * the owner, within 24 hours" is a prompt.
+   */
+  item_not_returned: {
+    en: {
+      title: "Please return the item",
+      body: `The owner reported that "{itemTitle}" has not been returned. Please return it or contact them within {hours} hours, or your account will be blocked from renting and your deposit may be charged.`,
+    },
+    fr: {
+      title: "Merci de retourner l'objet",
+      body:
+        "Le propriétaire a signalé que « {itemTitle} » n'a pas été retourné. Retourne-le ou " +
+        "contacte-le dans les {hours} heures, sinon ton compte sera bloqué pour la location et ton " +
+        "dépôt pourra être prélevé.",
     },
   },
 

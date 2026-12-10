@@ -69,6 +69,13 @@ export interface IUser extends Document {
    * The renter's Stripe Customer id, which a saved card attaches to. An id and nothing else —
    * the card never reaches this database. Created lazily when a renter first saves one.
    */
+  /**
+   * Set when a renter has not returned an item (§3). A date, not a flag; absent means not blocked.
+   * Separate from `isBanned`, which §7.4 made a recorded human decision — this is automatic and
+   * reversible, and stops them renting rather than closing their account.
+   */
+  rentingBlockedSince?: Date;
+  rentingBlockedReason?: string;
   stripeCustomerId?: string;
   /** Stripe Connect status. Holds no bank details — those stay with Stripe. */
   stripeAccount?: {

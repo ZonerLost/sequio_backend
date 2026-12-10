@@ -16,6 +16,7 @@ import {
   refundRequestSchema,
   refundDecisionSchema,
   refundRequestQuerySchema,
+  reportNotReturnedSchema,
 } from "../validators/booking.validator";
 
 const router = Router();
@@ -71,6 +72,18 @@ router.put(
 );
 router.put("/:id/handover", validate(confirmHandoverSchema), ctrl.confirmHandover.bind(ctrl));
 router.put("/:id/return", validate(confirmReturnSchema), ctrl.confirmReturn.bind(ctrl));
+/**
+ * Section 3: the owner reports the item as not returned. Opens an hour after the planned end.
+ *
+ * It starts a 24-hour clock after which the renter is blocked from renting and the deposit is
+ * settled — so the route only opens the case. The consequences are the escalation job's, because an
+ * owner should not be able to block somebody's account by pressing a button.
+ */
+router.post(
+  "/:id/not-returned",
+  validate(reportNotReturnedSchema),
+  ctrl.reportNotReturned.bind(ctrl)
+);
 router.put(
   "/:id/return/dispute",
   validate(disputeReturnTimeSchema),

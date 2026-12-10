@@ -83,6 +83,26 @@ export async function notifyBookingCancelledUnpaid(
 }
 
 /**
+ * The owner has reported the item as not returned.
+ *
+ * The renter only. The owner already knows — they pressed the button — and the point of this message
+ * is to get the item back, so it names the deadline and what to do about it.
+ */
+export async function notifyItemNotReturned(
+  renterId: string,
+  itemTitle: string,
+  hours: number,
+  bookingId: string
+): Promise<void> {
+  await notificationService.send({
+    userId: renterId,
+    type: "dispute_opened",
+    i18n: { key: "item_not_returned", params: { itemTitle, hours } },
+    data: { bookingId, screen: "booking_detail" },
+  });
+}
+
+/**
  * The deposit was settled — part taken, the rest freed.
  *
  * **Both figures go to the renter**, because being told only what was taken leaves them not knowing

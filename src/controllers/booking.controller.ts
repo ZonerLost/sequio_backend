@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { BookingService } from "../services/booking.service";
 import { OwnerCancellationService } from "../services/owner-cancellation.service";
+import { notReturnedService } from "../services/not-returned.service";
 import { RefundRequestService } from "../services/refund-request.service";
 import { sendSuccess, sendCreated } from "../helpers/response.helper";
 
@@ -13,6 +14,42 @@ export class BookingController {
     try {
       const booking = await bookingService.createBooking(req.user!.userId, req.body);
       sendCreated(res, "Booking request sent successfully", booking);
+    } catch (err) { next(err); }
+  }
+
+  /**
+   * Section 3: the owner reports that the item has not come back.
+   *
+   * Opens the case and starts the 24-hour clock. It deliberately does **not** block the renter or
+   * touch the deposit — those are the escalation job's, because an owner should not be able to block
+   * somebody's account by pressing a button.
+   */
+  async reportNotReturned(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await notReturnedService.report(
+        String(req.params.id),
+        req.user!.userId,
+        req.body?.description
+      );
+      sendCreated(res, "Reported as not returned", result);
+    } catch (err) { next(err); }
+  }
+
+  /**
+   * The item turned up — their *"reversible if the item turns up"*.
+   *
+   * Admin only, because it lifts a block and closes a case. The response says plainly whether the
+   * deposit was already captured, since an administrator reading "unblocked" must not assume the
+   * money question is settled too.
+   */
+  async markItemReturned(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await notReturnedService.markReturned(
+        String(req.params.id),
+        req.user!.userId,
+        String(req.body.note)
+      );
+      sendSuccess(res, "Item marked as returned", result);
     } catch (err) { next(err); }
   }
 
