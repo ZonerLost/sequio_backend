@@ -107,7 +107,7 @@ cancellation suite.
 
 ---
 
-## Phase B — When the renter is charged — **the two deferred windows are built; the saved card and the 24h grace are not**
+## Phase B — When the renter is charged — **DONE on the backend; the saved-card window is inert until the app ships its screen**
 
 §0. Replaces "charge at booking" with three windows, and is the first thing that needs new
 scheduler work.
@@ -118,14 +118,18 @@ scheduler work.
 | 48h to 7 days | authorize at booking, capture 48h before the start |
 | more than 7 days | save the card, charge 48h before the start |
 
+All three windows are built and live:
+
 - **A saved card is a `SetupIntent`**, not an authorization — a hold taken a month ahead is dead
-  long before the rental. New payment state, new failure mode.
-- **A capture job** at −48h, idempotent on the state it changes, like every other job.
-- **Failure handling is the half that will be missed**: tell the renter, give them 24 hours, then
-  cancel with no penalty to the owner. That is the unpaid-booking expiry we deliberately did not
-  invent in November — they have now specified it, so it gets built to their rule.
-- `advance-booking-states` already refuses to move an unpaid booking to `ready_for_handover`; that
-  interlock stays and gets a test against the new states.
+  long before the rental. Built: `POST /payments/setup-card`, `recordSavedCard`, and the
+  `setup_intent.succeeded` webhook branch. **It stays switched off until the app can confirm a
+  SetupIntent**, which is the app team's gap, not the client's.
+- **A capture job** at −48h: `capture-due-payments`, claimed through `captureInitiatedAt` because an
+  increment is not a claim.
+- **Failure handling**: `expire-unpaid-captures` tells the renter, gives them 24 hours, then cancels
+  with no strike and no `OwnerCancellation` row — the absence of the row is what makes "no penalty"
+  true by construction.
+- `advance-booking-states` still refuses to move an unpaid booking to `ready_for_handover`.
 
 ---
 
@@ -150,7 +154,7 @@ renewal can be declined. The brief accepts this.
 
 ---
 
-## Phase D — Late returns — **the ladder is built; the extension, reminders and escalation are not**
+## Phase D — Late returns — **DONE 2026-12-10**
 
 §3. Depends on C, because every fee here is taken from the deposit and capped by it.
 
@@ -179,9 +183,15 @@ renewal can be declined. The brief accepts this.
 - **After the return** (§4.3) — owner claims within 24h, renter responds within **48h** (was 24h),
   Atussa decides. The decision settles the deposit and nothing else, and the screen must carry
   their exact sentence in both languages.
-- **The open question that has never been answered**: is this the existing Disputes module or a
-  second system? A claim and a dispute would otherwise be two tables holding the same evidence
-  about the same booking, with two admin screens. **Needs their answer before this phase starts.**
+- ~~**The open question that has never been answered**~~ — **answered 2026-12-09: the existing
+  Disputes module.** A claim and a dispute would otherwise be two tables holding the same evidence
+  about the same booking, with two admin screens. Extending `dispute.model.ts` also inherits the
+  interlock that matters most: `release-deposit-holds` already refuses to release a hold while a
+  dispute is open, and a separate table would have needed that written again — forgetting it would
+  release the deposit out from under the claim.
+
+**Phase E is the only phase still to build, and nothing in it is blocked.** C is done, the module
+question is answered, and `item_not_returned` already proved the shape end to end.
 
 ---
 
@@ -352,12 +362,12 @@ fixes: `TERMS_ENFORCEMENT=all` refuses every listing and booking while there is 
 
 | | | |
 |---|---|---|
-| A | Switches and refund arithmetic | 1.5 weeks — **ready to start**, A1 needs an owner onboarded |
-| B | Charging schedule | 2 |
-| C | Security deposit | 3 |
-| D | Late returns | 2.5 |
-| E | Problems and claims | 3 — now scoped as an extension of Disputes, not a new module |
-| | **Total** | **12 weeks** |
+| A | Switches and refund arithmetic | **DONE, live 2026-12-09** |
+| B | Charging schedule | **DONE** — saved card inert pending the app |
+| C | Security deposit | **DONE 2026-12-10** |
+| D | Late returns | **DONE 2026-12-10** |
+| E | Problems and claims | 3 — **the only one left**; an extension of Disputes, not a new module |
+| | **Remaining** | **3 weeks — phase E alone** |
 
 Nothing in A–E is blocked on the client any more. The two things that are theirs — publishing the
 legal documents and getting owners through Stripe onboarding — run in parallel with the build.
@@ -381,6 +391,9 @@ their answer on claims vs disputes ──────────────►
 are five weeks of work that can start before either arrives.
 
 ### Effort, one backend developer
+
+*The original estimate, kept as a record. See **What remains**
+above for what is actually left: phase E.*
 
 | Phase | | Weeks |
 |---|---|---|
