@@ -41,6 +41,7 @@ dollars are expected — `amount: 4000` is read as $4,000 and refused by the cap
 | High | 15 | New prompts and screens for section 6 — nothing enforced yet, but collecting the data now is what lets the client switch the rules on |
 | **Critical** | 16 | "tu" everywhere, and the four collection screens the client needs before rules they have already decided can be turned on |
 | **Now** | 17 | Live since 9 Dec: `paid_out` is reachable and the renter sees one number instead of a breakdown |
+| **Now** | 19 | Deposits and late returns are live: new booking fields, a deposit field on Add Item, the not-returned button, and a 403 a blocked renter can hit |
 | **Now** | 13 | Three rules deployed 5 Dec; two of them change responses you already read |
 | **Now** | 2 | Two unknown statuses are being written in production as of 17 Nov, automatically |
 | **Now** | 1 | A live state the app mishandles today |
@@ -1201,7 +1202,95 @@ If your UI assumes a cancellation was somebody's decision, that assumption is no
 
 ---
 
+## 19. Deposits and late returns are live — new fields on every booking read
+
+Sections 2 and 3. All of this is deployed. None of it needs a new screen from you **except** where
+marked, but several existing screens will now show wrong information if they ignore it.
+
+### 19a. `deposit` on every booking
+
+Every booking read now carries:
+
+```jsonc
+"deposit": {
+  "amountCents": 20000,          // 0 means no deposit on this listing
+  "ownerSetAmount": true,        // false = the owner was never asked, NOT "they chose none"
+  "holdUntil": "2027-06-08T...", // the rental's end + 3 days
+  "holdWindowWarning": "...",    // a sentence, or null
+  "exceedsHoldWindow": false
+}
+```
+
+**`holdWindowWarning` is for the owner, on a pending booking, next to Accept.** Their §2.3 says warn
+the owner *before he accepts* a rental longer than a hold can cover — so show it there, with the
+Decline button, and not after. It is `null` once the booking is accepted, because a warning about a
+decision nobody can take back is noise.
+
+**`ownerSetAmount: false` means prompt, not "no deposit".** Of 28 listings only 3 carry an
+owner-chosen amount; the rest hold a zero nobody typed. **The Add Item screen needs a deposit field**
+— that is the one new thing here.
+
+`depositHold` on the booking carries the live state: `pending`, `authorized`, `released`, `captured`
+or `failed`, plus `capturedCents` when some was taken.
+
+### 19b. Paying now saves the card, and the renter is told by Stripe
+
+When a listing has a deposit, `POST /payments/create-intent` adds `setup_future_usage` so the card is
+saved — the deposit is held against it once the booking is paid. Stripe shows the mandate text in its
+own payment sheet, so you do not have to write that copy, but do not be surprised by it appearing.
+
+### 19c. Late returns — a ladder, not a flat fee
+
+| How late | Charged |
+|---|---|
+| under 1 hour | nothing |
+| 1 to 5 hours | half a day |
+| 5 hours onward | one day, plus another per further 24 hours |
+
+At **exactly five hours it is a whole day**, so the charge doubles across that line. If you show an
+estimate anywhere, use that shape.
+
+### 19d. "Item not returned" — `POST /bookings/{id}/not-returned`
+
+**Owner only, and only an hour after the rental was due back.** Needs a button on the owner's booking
+screen once the rental is overdue.
+
+- It takes an optional `{ description }` and returns `{ disputeId, escalatesAt, hoursLate }`.
+- It opens a **Dispute** with reason `item_not_returned` — so it shows up in the existing disputes
+  UI. Nothing new to build there.
+- It blocks nobody and charges nothing. 24 hours later the renter is blocked from renting and the
+  deposit is settled automatically.
+
+### 19e. A renter can now be blocked from renting — handle the 403
+
+`POST /bookings` returns **403** with a message naming the reason when the renter has an unreturned
+item. Show that message rather than a generic error: it is what prompts them to return the item.
+
+This is **not** a ban. `isBanned` is unchanged and still means a closed account. This is
+`rentingBlockedSince`, it is reversible, and it is lifted by an administrator when the item turns up.
+
+### 19f. Bookings can now cancel themselves — twice over
+
+Two paths end a booking with nobody pressing anything:
+
+- **Payment failed** (§18d) — `status: "cancelled"`, `paymentStatus: "failed"`
+- **Owner suspended** (§7.2, already live)
+
+If your UI assumes a cancellation was somebody's decision, that assumption is wrong. Read
+`cancelReason` — it is prefixed `[payment failed]` or `[owner suspended]`.
+
+---
+
 ## Checklist
+
+**Deposits and late returns** (§19)
+
+- [ ] Deposit field on the Add Item screen — only 3 of 28 listings have one
+- [ ] Show `holdWindowWarning` to the owner on a PENDING booking, beside Accept/Decline
+- [ ] Treat `ownerSetAmount: false` as "ask", not "no deposit"
+- [ ] "Item not returned" button on the owner's overdue booking screen
+- [ ] Handle the 403 on `POST /bookings` for a blocked renter — show the message
+- [ ] Stop assuming a cancellation was somebody's decision; read `cancelReason`
 
 **Needed for the new charge windows** (§18)
 
