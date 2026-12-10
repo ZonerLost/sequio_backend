@@ -7,7 +7,7 @@ import { HTTP_STATUS } from "../config/constants";
 import { emitConversationUpdate } from "../socket";
 import { PlatformSettingsModel } from "../models/platform-settings.model";
 import { logger } from "../config/logger";
-import { DEFAULT_LANGUAGE, formatMoney, plural, resolveLanguage, type Language } from "../i18n";
+import { DEFAULT_LANGUAGE, formatMoney, plural, resolveLanguage, type Language, formatDateTime } from "../i18n";
 import {
   renderNotification,
   type NotificationMessageKey,
@@ -90,6 +90,16 @@ export class NotificationService {
       params?: Record<string, string | number>;
       /** Parameter name → integer cents, formatted into the recipient's locale. */
       money?: Record<string, number>;
+      /**
+       * Parameter name → a `Date`, formatted into the recipient's locale and zone.
+       *
+       * Exists for precisely the reason `money` does. A caller that wrote
+       * `params: { respondBy: d.toLocaleString() }` has already chosen a language — and would
+       * produce "December 12, 2026 at 3:00 PM" for a French reader who should see
+       * "12 décembre 2026 à 15:00". Dates arrive as `Date` and are resolved here, where the
+       * recipient is known.
+       */
+      dates?: Record<string, Date>;
       /** Picks between two keys on a count, by the recipient's own plural rule. */
       pluralOn?: { count: number; one: NotificationMessageKey; other: NotificationMessageKey };
     };
@@ -121,6 +131,9 @@ export class NotificationService {
     const renderParams: Record<string, string | number> = { ...(data.i18n?.params ?? {}) };
     for (const [name, cents] of Object.entries(data.i18n?.money ?? {})) {
       renderParams[name] = formatMoney(cents, recipient.language);
+    }
+    for (const [name, when] of Object.entries(data.i18n?.dates ?? {})) {
+      renderParams[name] = formatDateTime(when, recipient.language);
     }
 
     const rendered =

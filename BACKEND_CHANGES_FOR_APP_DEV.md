@@ -43,6 +43,7 @@ dollars are expected — `amount: 4000` is read as $4,000 and refused by the cap
 | **Now** | 17 | Live since 9 Dec: `paid_out` is reachable and the renter sees one number instead of a breakdown |
 | **Now** | 19 | Deposits and late returns are live: new booking fields, a deposit field on Add Item, the not-returned button, and a 403 a blocked renter can hit |
 | **Now** | 20 | Extensions need a screen each side; inspection reminders need only a new notification type handled, and must not be read as completion |
+| **Now** | 21 | Claims are live and they are Disputes: one new field, five routes, and a suggested remedy that must never be shown as a decision |
 | **Now** | 13 | Three rules deployed 5 Dec; two of them change responses you already read |
 | **Now** | 2 | Two unknown statuses are being written in production as of 17 Nov, automatically |
 | **Now** | 1 | A live state the app mishandles today |
@@ -1332,7 +1333,90 @@ notice arriving for every rental.
 
 ---
 
+## 21. Claims are live — and they are Disputes, so most of your screen already exists
+
+Section 4. A claim **is** a dispute: it shows in `GET /disputes/my`, takes evidence through the
+existing `POST /disputes/{id}/evidence`, and renders in whatever dispute UI you already have. What
+is new is one field and five routes.
+
+### 21a. The new field: `claimStage`
+
+`at_pickup`, `during_rental` or `after_return` — or **absent**, which is every dispute raised before
+this shipped. Absent means "an ordinary dispute", not a claim, so do not default it to anything.
+
+| Stage | Who raises it | Window |
+|---|---|---|
+| `at_pickup` | renter | 24h after handover |
+| `during_rental` | renter | handover recorded, item not back |
+| `after_return` | owner | 24h after the return |
+
+### 21b. The routes
+
+| | |
+|---|---|
+| `POST /disputes/claims/open/{bookingId}` | `{ stage, reason, description, amountClaimedCents? }` |
+| `GET /disputes/claims` | my claims, tagged `myRole` (`claimant` / `responding`) + `responseOverdue` |
+| `PUT /disputes/claims/{id}/respond` | `{ text }` — the other party's single reply |
+
+Admin panel only: `GET /disputes/admin/claims` and `PUT /disputes/admin/claims/{id}/decide`.
+
+**Which reasons are valid depends on the stage**, and sending a mismatch is a 400 that names the
+allowed ones. Drive the reason picker off the stage:
+
+- `at_pickup` → `not_handed_over`, `item_not_as_described`
+- `during_rental` → `stopped_working`, `item_not_as_described`
+- `after_return` → `item_damaged`, `item_not_returned`, `late_return`
+
+### 21c. Show `suggestedRemedy`, but never as a promise
+
+The open response carries:
+
+```jsonc
+"suggestedRemedy": {
+  "refundCents": 13222,
+  "basis": "The item was never handed over, so the rental did not start: ...",
+  "unusedDays": 2,
+  "apportionable": true
+}
+```
+
+**This is what an administrator will consider, not what the renter is getting.** Nothing is refunded
+on a claim alone. If you show the figure, show it as "what you are asking for" — a renter who reads
+`refundCents` as a decision will contact support when the ruling differs.
+
+When `apportionable` is `false` the figure is zero and meaningless — hide it rather than showing
+"$0.00".
+
+### 21d. `amountClaimedCents` on a damage claim
+
+Required for `after_return`, in **cents**, and **capped by the deposit held**. Asking above the cap
+is a 400 with the cap in the message, not a silent reduction — show that message. The deposit figure
+is already on the booking as `deposit.amountCents` (§19a), so you can cap the input before sending.
+
+### 21e. One claim per stage, per person
+
+A 409 means they have already claimed at this stage. It does **not** mean they cannot claim at
+another: a renter whose pickup complaint was settled can still claim when the item breaks. Do not
+disable the button on the strength of one existing claim.
+
+### 21f. Notifications
+
+Three new ones, all typed with existing values (`dispute_opened`, `dispute_resolved`), so your
+existing handling works. `claim_opened` carries the 48-hour reply deadline in its body, already
+formatted in the recipient's language.
+
+---
+
 ## Checklist
+
+**Claims** (§21)
+
+- [ ] Drive the reason picker off `stage` — a mismatch is a 400
+- [ ] Treat absent `claimStage` as "ordinary dispute", not a claim
+- [ ] Show `suggestedRemedy` as the ask, never as the outcome; hide it when `apportionable` is false
+- [ ] Cap `amountClaimedCents` against `deposit.amountCents` before sending
+- [ ] Do not disable the claim button because one claim exists — stages are separate
+- [ ] "Answer this claim" on the respondent's side, with the `respondBy` deadline visible
 
 **Extensions** (§20a)
 

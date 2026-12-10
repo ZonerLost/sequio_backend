@@ -83,6 +83,69 @@ export async function notifyBookingCancelledUnpaid(
 }
 
 /**
+ * Section 4: a claim was raised against somebody.
+ *
+ * The reply deadline is formatted by `notificationService` from the date, not here - a caller that
+ * formatted it has already picked a language, which is the mistake the whole `i18n` argument exists
+ * to prevent.
+ */
+export async function notifyClaimOpened(
+  userId: string,
+  itemTitle: string,
+  stage: string,
+  respondBy: Date,
+  claimId: string
+): Promise<void> {
+  await notificationService.send({
+    userId,
+    type: "dispute_opened",
+    i18n: {
+      key: "claim_opened",
+      params: { itemTitle },
+      // Through `dates`, not `params`: formatting it here would pick a language before the
+      // recipient was looked up, which is the whole reason that field exists.
+      dates: { respondBy },
+    },
+    data: { disputeId: claimId, claimStage: stage, screen: "dispute_detail" },
+  });
+}
+
+/** The other side answered - told to the claimant. */
+export async function notifyClaimResponse(
+  claimantId: string,
+  bookingId: string,
+  claimId: string
+): Promise<void> {
+  await notificationService.send({
+    userId: claimantId,
+    type: "dispute_opened",
+    i18n: { key: "claim_response_received", params: {} },
+    data: { disputeId: claimId, bookingId, screen: "dispute_detail" },
+  });
+}
+
+/**
+ * Decided - to both parties, in the same words.
+ *
+ * `inFavourOf` rides in `data` rather than the sentence on purpose. A body that said "decided in
+ * your favour" to one and "decided against you" to the other would be two accounts of one ruling,
+ * and the reasoning that makes a decision defensible is on the screen, not in a push.
+ */
+export async function notifyClaimDecided(
+  userId: string,
+  itemTitle: string,
+  inFavourOf: string,
+  claimId: string
+): Promise<void> {
+  await notificationService.send({
+    userId,
+    type: "dispute_resolved",
+    i18n: { key: "claim_decided", params: { itemTitle } },
+    data: { disputeId: claimId, inFavourOf, screen: "dispute_detail" },
+  });
+}
+
+/**
  * Section 9's inspection reminders, one call for all three stages.
  *
  * One function rather than three, because the only thing that differs is the key: a stage is not a

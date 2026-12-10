@@ -597,6 +597,134 @@ export const retainedAfterFurtherRefund = (
  * The renter-side fee and its tax stay out of a voluntary refund: that is Atussa's charge, not the
  * owner's to give away, and the policy already calls it non-refundable inside 48 hours.
  */
+/**
+ * What section 4 says a claim is probably worth - **a suggestion for an administrator, never an
+ * automatic refund.**
+ *
+ * That distinction is the whole design. Their rule for "not handed over" is unconditional ("100%
+ * back"), but the claim is the renter's unverified word: a renter who used the item for three days
+ * and then says it was never handed over would be refunded in full by a rule that trusts the input.
+ * Their own brief says *"Atussa checks the proof"*, and this codebase already declined to refund on
+ * an unchecked claim once - section 7.3's renter half was deliberately left for this phase for
+ * exactly that reason. So the figure is computed, explained, and put in front of a human.
+ *
+ * `basis` is the sentence the administrator reads. It exists because a number with no reasoning
+ * beside it is a number somebody will either rubber-stamp or distrust.
+ */
+export interface ClaimRemedy {
+  /** The suggested refund to the renter, in integer cents. */
+  refundCents: number;
+  /** Why, in a sentence, for the admin screen. */
+  basis: string;
+  /** Set for a mid-rental breakdown: the days the renter did not get. */
+  unusedDays?: number;
+  /**
+   * False when the stored breakdown's parts do not add up to what the renter was charged, which is
+   * the shape of every pre-2026-09 booking. A proportional split of such a total is meaningless -
+   * half of a total containing a $100 security deposit is not half a rental - so the suggestion is
+   * zero and the administrator is told to work it out by hand.
+   */
+  apportionable: boolean;
+}
+
+export interface ClaimRemedyInput {
+  pricing: StoredPricing | undefined | null;
+  stage: "at_pickup" | "during_rental" | "after_return";
+  reason: string;
+  /** The rental's agreed length in days, for the pro-rata. */
+  totalDays?: number | null;
+  /** Whole days the renter actually had the item before it failed. */
+  usedDays?: number | null;
+}
+
+export const claimRemedyFor = (input: ClaimRemedyInput): ClaimRemedy => {
+  const paid = componentsOf(input.pricing);
+
+  if (!paid.reconciles) {
+    return {
+      refundCents: 0,
+      basis:
+        "This booking's stored breakdown does not add up to what the renter was charged, so no " +
+        "proportion of it can be computed. Decide the amount by hand.",
+      apportionable: false,
+    };
+  }
+
+  /**
+   * At pickup, the rental never started, so the whole of what the renter paid comes back - fee,
+   * delivery and taxes included. Delivery goes back here, unlike the mid-rental case below, because
+   * a handover that did not happen means the journey bought nothing.
+   */
+  if (input.stage === "at_pickup") {
+    return {
+      refundCents: paid.paidCents,
+      basis:
+        input.reason === "not_handed_over"
+          ? "The item was never handed over, so the rental did not start: their section 4.1 is " +
+            "unconditional at 100% of everything the renter paid."
+          : "Raised at pickup, so the rental had not started. Their section 4.1 calls a " +
+            "not-as-described claim case by case - 100% is the starting point, not the answer.",
+      apportionable: true,
+    };
+  }
+
+  if (input.stage === "during_rental") {
+    const total = Math.max(1, Math.floor(Number(input.totalDays ?? 0)) || 1);
+    const used = Math.min(total, Math.max(0, Math.floor(Number(input.usedDays ?? 0))));
+    const unused = total - used;
+
+    if (unused <= 0) {
+      return {
+        refundCents: 0,
+        basis:
+          "The rental had already run its full length by the time this was raised, so there are " +
+          "no unused days to refund. Any remedy here is a damage or quality argument, not a " +
+          "pro-rata one.",
+        unusedDays: 0,
+        apportionable: true,
+      };
+    }
+
+    /**
+     * The same percentage across rental, fee and tax - A3's rule, and the reason that rule is one
+     * line: `taxRefundFor` pro-rates against whatever base is being refunded, so the tax follows
+     * on its own without a second calculation to keep in step.
+     *
+     * **Delivery is deliberately not refunded**, which is the opposite of the cancellation tiers
+     * and for the opposite reason. There, delivery comes back in full because the journey has not
+     * been made. Here it has: the item was delivered and then failed. Refunding the trip would
+     * charge the owner for a journey they completed.
+     */
+    const rentalCents = Math.round((paid.rentalCents * unused) / total);
+    const feeCents = Math.round((paid.feeCents * unused) / total);
+    const parts = { rentalCents, deliveryCents: 0, feeCents };
+    const taxCents = taxRefundFor(paid, parts);
+
+    return {
+      refundCents: rentalCents + feeCents + taxCents,
+      basis:
+        `It failed after ${used} of ${total} day(s), so ${unused} day(s) went unused. That ` +
+        "proportion of the rental, the Atussa fee and the tax on them comes back. Delivery does " +
+        "not: the journey was made.",
+      unusedDays: unused,
+      apportionable: true,
+    };
+  }
+
+  /**
+   * After the return there is nothing to refund from the rental payment. The rental happened; the
+   * argument is about damage, and damage is settled from the **deposit**, which is a separate
+   * authorization. Suggesting a rental refund here would be the wrong pot.
+   */
+  return {
+    refundCents: 0,
+    basis:
+      "Raised after the return, so the rental itself is not in question. Settle this from the " +
+      "deposit hold, up to the amount claimed and never above the hold.",
+    apportionable: true,
+  };
+};
+
 export const refundableRemainderCents = (
   pricing: StoredPricing | undefined | null,
   alreadyRefunded: RefundSplit

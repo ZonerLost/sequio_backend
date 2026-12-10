@@ -171,7 +171,7 @@ renewal can be declined. The brief accepts this.
 
 ---
 
-## Phase E — Problems and claims (3 weeks)
+## Phase E — Problems and claims — **DONE 2026-12-10**
 
 §4. Depends on C.
 
@@ -190,8 +190,10 @@ renewal can be declined. The brief accepts this.
   dispute is open, and a separate table would have needed that written again — forgetting it would
   release the deposit out from under the claim.
 
-**Phase E is the only phase still to build, and nothing in it is blocked.** C is done, the module
-question is answered, and `item_not_returned` already proved the shape end to end.
+**Phase E is built.** The remedy is a suggestion for an administrator, never an automatic refund
+— their own brief says Atussa checks the proof, and a claim is one party's unverified account. The
+payout freeze is per booking rather than per owner, and `after_return` deliberately does not freeze
+it, because section 3 forbids making the rental payment wait on a claims window.
 
 ---
 
@@ -366,8 +368,8 @@ fixes: `TERMS_ENFORCEMENT=all` refuses every listing and booking while there is 
 | B | Charging schedule | **DONE** — saved card inert pending the app |
 | C | Security deposit | **DONE 2026-12-10** |
 | D | Late returns | **DONE 2026-12-10** |
-| E | Problems and claims | 3 — **the only one left**; an extension of Disputes, not a new module |
-| | **Remaining** | **3 weeks — phase E alone** |
+| E | Problems and claims | **DONE 2026-12-10** — an extension of Disputes, not a new module |
+| | **Remaining** | **nothing. A–E are all built.** |
 
 Nothing in A–E is blocked on the client any more. The two things that are theirs — publishing the
 legal documents and getting owners through Stripe onboarding — run in parallel with the build.

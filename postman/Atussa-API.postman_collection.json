@@ -1093,6 +1093,81 @@
           }
         },
         {
+          "name": "The claim queue",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/disputes/admin/claims",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "disputes",
+                "admin",
+                "claims"
+              ],
+              "query": [
+                {
+                  "key": "stage",
+                  "value": "at_pickup",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Claims only, newest first, with both parties populated. Each row carries `responseOverdue` and `freezesPayout`, so an administrator can see at a glance which cases are holding somebody's money.\n\nFilter with `?stage=` and `?status=`.\n"
+          }
+        },
+        {
+          "name": "Rule on a claim and settle it",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refundCents\": 0,\n  \"depositCapturedCents\": 0,\n  \"inFavourOf\": \"renter\",\n  \"note\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/disputes/admin/claims/:id/decide",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "disputes",
+                "admin",
+                "claims",
+                ":id",
+                "decide"
+              ]
+            },
+            "description": "**The only thing in section 4 that moves money.**\n\nTwo pots, and they are not interchangeable:\n\n- **`refundCents`** comes out of the rental payment. Only `at_pickup` and `during_rental`\n  claims settle here. The amount is recorded as owed and a ledger row is written; the\n  refund itself goes out through `PUT /admin/payments/{id}/refund`, which is already the\n  one place a refund is issued and already keeps `refundedAmount` in step with the unique\n  payment index.\n- **`depositCapturedCents`** comes out of the deposit hold, through the one path that\n  captures a hold, which already caps at what is held. Only `after_return` claims settle\n  here.\n\n\nSending the wrong pot for the stage is **refused**, not silently ignored: a dropped figure would leave the owner unpaid with nothing saying why.\n\n`note` is required with a floor of ten characters. This decision moves somebody's money and has to be defensible months later.\n\nThe decision is recorded **before** the money is attempted and stays recorded if it fails — an administrator who ruled has ruled, and a bank error must not silently un-decide it. `outcome.settlementError` is where support looks.\n"
+          }
+        },
+        {
           "name": "Hold an owner's pending payouts",
           "request": {
             "method": "PUT",
@@ -3377,6 +3452,105 @@
               ]
             },
             "description": "Validated against the status list since 2026-09-30. It previously had **no validator at all**,\nso any string was written straight onto the document and a single typo hid the dispute from\nevery admin status filter with no error anywhere.\n\nUse `PUT /disputes/admin/{id}/resolve` to close a dispute with an outcome and notify both\nparties; this route is for moving it to `under_review` and similar.\n"
+          }
+        },
+        {
+          "name": "Raise a claim (section 4)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stage\": \"at_pickup\",\n  \"reason\": \"not_handed_over\",\n  \"description\": \"\",\n  \"amountClaimedCents\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/disputes/claims/open/:bookingId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "disputes",
+                "claims",
+                "open",
+                ":bookingId"
+              ]
+            },
+            "description": "A claim **is** a dispute, so it appears in `GET /disputes/my` and the admin dispute queue alongside everything else, and it inherits the evidence upload at `POST /disputes/{id}/evidence` and the signed reads.\n\n**Opening a claim moves no money.** It returns `suggestedRemedy` — a figure and a sentence of reasoning for an administrator. Their rule for \"not handed over\" is unconditional at 100%, and it is still not automatic: a claim is one party's unverified account, and their own brief says Atussa checks the proof. Only `PUT /disputes/admin/claims/{id}/decide` moves anything.\n\n**Who may raise what is fixed by the stage.** The renter argues about getting the item, the owner about getting it back:\n\n| Stage | Who | Reasons | Window | Remedy comes from | |---|---|---|---|---| | `at_pickup` | renter | `not_handed_over`, `item_not_as_described` | 24h after handover | the rental payment, in full | | `during_rental` | renter | `stopped_working`, `item_not_as_described` | handover recorded, no return yet | the rental payment, pro-rata on unused days | | `after_return` | owner | `item_damaged`, `item_not_returned`, `late_return` | 24h after `returned.at` | the **deposit hold** |\n\n`amountClaimedCents` is required for `after_return` and ignored elsewhere. It is **capped by the hold**, and asking above it is refused with the cap named rather than silently reduced — an owner who asked for $400 and saw a $200 claim would read the difference as Atussa taking a cut.\n\n**One claim per booking per reporter per stage.** Deliberately per stage: a renter whose pickup complaint was settled must still be able to claim when the item breaks three days later. Those are two events about two different things.\n\nA claim at `at_pickup` or `during_rental` **freezes that booking's payout** while it is open — per booking, never per owner. An `after_return` claim does not, because section 3 forbids making the rental payment wait on a claims window and the deposit is a separate authorization.\n"
+          }
+        },
+        {
+          "name": "My claims, both sides",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/disputes/claims",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "disputes",
+                "claims"
+              ]
+            },
+            "description": "Every claim this member is party to, tagged `myRole` (`claimant` or `responding`) and `responseOverdue`. Ordinary disputes with no `claimStage` are **not** returned here — use `GET /disputes/my` for those.\n\n`responseOverdue` is computed on read rather than stored, because it is a fact about now rather than about the claim: a stored flag would need a job to flip it and would be wrong for the minutes between the deadline and the tick.\n"
+          }
+        },
+        {
+          "name": "Answer a claim raised against you",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/disputes/claims/:id/respond",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "disputes",
+                "claims",
+                ":id",
+                "respond"
+              ]
+            },
+            "description": "One reply, not a thread, and only from the party the claim is against. Moves the claim to `under_review`.\n\n**A late answer is accepted and recorded as late.** Their rule gives 48 hours and says Atussa decides after that; it does not say a late answer is discarded. Refusing it would mean an administrator ruling while the reply sat rejected in somebody's outbox. The response carries `respondedLate`.\n"
           }
         }
       ]

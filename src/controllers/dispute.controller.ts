@@ -1,11 +1,66 @@
 import { Request, Response, NextFunction } from "express";
 import { DisputeService } from "../services/dispute.service";
 import { sendSuccess, sendCreated } from "../helpers/response.helper";
+import { claimService } from "../services/claim.service";
 
 const disputeService = new DisputeService();
 
 export class DisputeController {
   // ── User endpoints ──────────────────────────────────────
+
+
+  // -- Section 4: claims ------------------------------------------------------------------------
+
+  async openClaim(req: Request, res: Response, next: NextFunction) {
+    try {
+      const claim = await claimService.open(String(req.params.bookingId), req.user!.userId, {
+        stage: req.body.stage,
+        reason: req.body.reason,
+        description: req.body.description,
+        amountClaimedCents: req.body.amountClaimedCents,
+      });
+      sendCreated(res, "Claim raised", claim);
+    } catch (err) { next(err); }
+  }
+
+  async respondToClaim(req: Request, res: Response, next: NextFunction) {
+    try {
+      const answered = await claimService.respond(
+        String(req.params.id),
+        req.user!.userId,
+        req.body.text
+      );
+      sendSuccess(res, "Answer recorded", answered);
+    } catch (err) { next(err); }
+  }
+
+  async getMyClaims(req: Request, res: Response, next: NextFunction) {
+    try {
+      sendSuccess(res, "Claims retrieved", await claimService.listMine(req.user!.userId));
+    } catch (err) { next(err); }
+  }
+
+  async getClaimsAdmin(req: Request, res: Response, next: NextFunction) {
+    try {
+      const rows = await claimService.listForAdmin({
+        stage: req.query.stage as never,
+        status: req.query.status as string | undefined,
+      });
+      sendSuccess(res, "Claims retrieved", rows);
+    } catch (err) { next(err); }
+  }
+
+  async decideClaim(req: Request, res: Response, next: NextFunction) {
+    try {
+      const decided = await claimService.decide(String(req.params.id), req.user!.userId, {
+        refundCents: req.body.refundCents,
+        depositCapturedCents: req.body.depositCapturedCents,
+        inFavourOf: req.body.inFavourOf,
+        note: req.body.note,
+      });
+      sendSuccess(res, "Claim decided", decided);
+    } catch (err) { next(err); }
+  }
 
   async createDispute(req: Request, res: Response, next: NextFunction) {
     try {

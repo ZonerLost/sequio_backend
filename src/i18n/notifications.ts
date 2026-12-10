@@ -47,6 +47,9 @@ export const FRENCH_SOURCE: Record<string, "client" | "ours"> = {
   deposit_released: "ours",
   deposit_settled: "ours",
   item_not_returned: "ours",
+  claim_opened: "ours",
+  claim_response_received: "ours",
+  claim_decided: "ours",
   inspection_reminder_12h: "ours",
   inspection_reminder_22h: "ours",
   inspection_window_closed_owner: "ours",
@@ -209,6 +212,55 @@ export const NOTIFICATION_MESSAGES = {
    * Section 9's inspection window, halfway through. To the **owner** — they are the one who
    * inspects and the only one who can report a problem.
    */
+  /**
+   * Section 4: a claim has been raised against this person. Carries the reply deadline, because the
+   * one thing they must know is that silence has a cost.
+   */
+  claim_opened: {
+    en: {
+      title: "A claim was raised",
+      body: `A claim has been raised about "{itemTitle}". You have until {respondBy} to give your side.`,
+    },
+    fr: {
+      title: "Une réclamation a été déposée",
+      body:
+        "Une réclamation a été déposée au sujet de " +
+        "« {itemTitle} ». Tu as jusqu'au {respondBy} pour donner ta version.",
+    },
+  },
+
+  /** The other side answered. To the claimant, so they know it is with Atussa now. */
+  claim_response_received: {
+    en: {
+      title: "They answered your claim",
+      body: "The other party has answered your claim. Atussa will review both sides and decide.",
+    },
+    fr: {
+      title: "Réponse à ta réclamation",
+      body:
+        "L'autre partie a répondu à ta réclamation. Atussa va examiner les deux " +
+        "versions et trancher.",
+    },
+  },
+
+  /**
+   * Decided. Sent to **both** parties with the same words, deliberately: a decision described one
+   * way to the winner and another to the loser is how two people come away with two different
+   * understandings of the same ruling. The detail is on the claim screen.
+   */
+  claim_decided: {
+    en: {
+      title: "Your claim has been decided",
+      body: `Atussa has decided the claim about "{itemTitle}". Open it to see the outcome and the reasoning.`,
+    },
+    fr: {
+      title: "Ta réclamation a été tranchée",
+      body:
+        "Atussa a tranché la réclamation concernant " +
+        "« {itemTitle} ». Ouvre-la pour voir la décision et les motifs.",
+    },
+  },
+
   inspection_reminder_12h: {
     en: {
       title: "Checked it over yet?",

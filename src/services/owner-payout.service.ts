@@ -1,5 +1,6 @@
 import { PaymentModel, IPayment, chargeModelOf } from "../models/payment.model";
 import { BookingModel } from "../models/booking.model";
+import { DisputeModel, PAYOUT_FREEZING_STAGES } from "../models/dispute.model";
 import { UserModel } from "../models/user.model";
 import {
   createTransfer,
@@ -56,6 +57,14 @@ export type SkipReason =
   | "owner_payouts_not_enabled"
   /** Section 7.5: an administrator is holding this owner's money while a case is open. */
   | "owner_payouts_frozen"
+  /**
+   * Section 4.1: a claim is open on **this booking** at a stage that holds the money. Counted
+   * separately from `owner_payouts_frozen` because the two are different decisions with different
+   * remedies - one is an administrator holding an owner's earnings, the other is one disputed
+   * rental waiting on a ruling. Collapsing them would have an owner chasing a fraud investigation
+   * that does not exist.
+   */
+  | "booking_claim_open"
   | "no_charge_to_transfer_from"
   | "booking_not_payable"
   | "nothing_to_pay";
@@ -216,6 +225,35 @@ export class OwnerPayoutService {
      * charge model — under `destination` the owner was paid at capture and there is nothing left
      * to hold. One more reason the Section 0 answer matters.
      */
+    /**
+     * Section 4.1: *"freezes the owner's payment"*.
+     *
+     * **Per booking, not per owner.** The per-owner hold below is section 7.5's, an administrator
+     * holding everything while they investigate somebody. This is one rental whose handover is in
+     * dispute, and holding the owner's other earnings over it would punish them for a claim they
+     * may well win.
+     *
+     * Checked **before** the per-owner freeze so the more specific reason is the one reported, and
+     * read fresh per candidate rather than pre-filtered - the same reasoning as
+     * `release-deposit-holds`, where a claim opened in the minutes since the query would otherwise
+     * have the money paid out from under it.
+     *
+     * Only `at_pickup` and `during_rental` qualify. A damage claim after the return is settled from
+     * the deposit, and section 3 is explicit that the rental payment must not wait on a claims
+     * window - see `PAYOUT_FREEZING_STAGES`.
+     *
+     * Skipped, never cancelled: the money stays due and goes out on the next tick after the claim
+     * closes, exactly like the section 7.5 freeze.
+     */
+    const openClaim = await DisputeModel.countDocuments({
+      booking: booking._id,
+      status: { $in: ["open", "under_review"] },
+      claimStage: { $in: PAYOUT_FREEZING_STAGES },
+    });
+    if (openClaim > 0) {
+      return result({ amountCents: payoutCents, skipped: "booking_claim_open" });
+    }
+
     if (owner?.payoutsFrozenAt) {
       return result({ amountCents: payoutCents, skipped: "owner_payouts_frozen" });
     }
