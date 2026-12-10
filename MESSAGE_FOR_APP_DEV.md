@@ -6,7 +6,7 @@ All backend work is finished and live on both origins.
 |---|---|
 | Endpoints the app can use | **129** (plus 42 admin-only, not yours) |
 | **The app already calls** | **96** |
-| **Not wired up yet** | **33** — listed in Part A |
+| **Not wired up yet** | **33** — listed in Section A |
 | Swagger | `GET /api-docs.json` — all 187 routes documented |
 | Postman | `postman/Atussa-API.postman_collection.json`, generated from that same spec |
 
@@ -16,7 +16,7 @@ has not called — not a guess. Deeper reasoning for each change is in
 
 ---
 
-# Part A — the 33 endpoints to wire up
+# Section A — the 33 endpoints to wire up
 
 Ordered by what hurts most if it stays unwired.
 
@@ -229,7 +229,7 @@ from the same person are two reports.
 
 ---
 
-# Part B — changes with no new endpoint, that break the app today
+# Section B — changes with no new endpoint, that break the app today
 
 These need no new call. They break what you already have.
 
@@ -314,7 +314,7 @@ yourself. `sortBy=distance` is the one order that does not favour boosts.
 
 ---
 
-# Part C — new fields on responses you already read
+# Section C — new fields on responses you already read
 
 ## On every booking
 
@@ -389,7 +389,7 @@ refused. Also `rentingBlockedSince` and `language`.
 
 ---
 
-# Part D — the compliance rules, and why they are off
+# Section D — the compliance rules, and why they are off
 
 18+, terms acceptance, Quebec-only and the ID check are **all decided and all switched off**. They
 stay off until the app can collect the data, because turning them on now locks everybody out:
@@ -415,7 +415,7 @@ every setting.
 
 ---
 
-# Part E — things that will surprise you
+# Section E — things that will surprise you
 
 **Sockets must use long-polling, on a different host.** App Runner refuses WebSocket upgrades and
 always will. Use `d2gl4lhyqlw2e6.cloudfront.net` for sockets, which accepts them; REST stays on App
@@ -469,7 +469,7 @@ parsing an English sentence. The matched fragment is deliberately never returned
 - [ ] B6 — `holdWindowWarning` beside Accept, pending only
 - [ ] B7 — "tu" across 393 strings
 - [ ] B8 — expect the new default sort
-- [ ] Part C — the new booking and claim fields
-- [ ] Part D — date of birth, province, terms tick
+- [ ] Section C — the new booking and claim fields
+- [ ] Section D — date of birth, province, terms tick
 
 Ask me about any of it — field shapes, error codes, or a walkthrough of a flow end to end.
