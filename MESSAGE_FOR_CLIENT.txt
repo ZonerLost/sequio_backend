@@ -1,0 +1,119 @@
+Hi Larissa,
+
+Good news: all the backend work from your documents is finished and live.
+
+WHAT IS DONE
+
+- The new pricing. A $100/day rental now costs the renter $132.22, the owner
+  gets $85, and Atussa keeps $30. This was the change you confirmed, and it was
+  the most urgent one: the old pricing was keeping $18.99 instead of $30, so
+  every rental was under-collecting about $11 a day.
+
+- Owners are paid at the end of the rental, as you asked.
+
+- When the renter pays. Under 48 hours before the start, charged straight away.
+  Between 48 hours and 7 days, the card is held and charged 48 hours before.
+  More than 7 days ahead, the card is saved and charged 48 hours before.
+
+- Security deposits. Held before the rental, released 3 days after it ends, and
+  the owner is warned before accepting a rental that is too long for a single
+  hold to cover.
+
+- Late returns. Nothing under an hour, half a day up to five hours, then a full
+  day and another for each further 24 hours.
+
+- "Item not returned." The owner can report it an hour after the rental was
+  due back. After 24 hours the renter is blocked from renting and the deposit
+  is used to cover what is owed. It is reversible if the item turns up.
+
+- Extensions. The renter asks, the owner accepts, the extra days are charged as
+  a normal rental.
+
+- Reminders. The renter is reminded to photograph the item before returning it,
+  and the owner is reminded at 12 and 22 hours to inspect it before the 24-hour
+  window closes.
+
+- Claims. All three kinds you described: at pickup, during the rental, and after
+  the return. They appear in the existing Disputes section, as you confirmed.
+
+- Everything is in "tu" in French, and instant bookings now confirm
+  automatically.
+
+
+FOUR THINGS WE NEED FROM YOU
+
+1. THE LEGAL DOCUMENTS - this is the biggest one.
+
+   We have built the page that stores them and the tick-box that records who
+   accepted what. But nothing is published yet, so we cannot switch on the rule
+   that says people must accept the terms. If we switched it on today, every
+   booking would be refused, because there is no document to accept.
+
+   We need the final text of your terms of use, privacy policy, and the others.
+   Once they are published you will be able to update them yourself from the
+   admin page, without us and without a new app version - which is what you
+   asked for.
+
+2. OWNERS NEED TO FINISH THEIR STRIPE SIGN-UP.
+
+   You now have 21 owners and none of them has completed it. That means money is
+   collecting safely at Atussa but cannot reach any of them. Nobody can do this
+   for them - each owner has to accept Stripe's terms themselves, so it is worth
+   contacting them directly.
+
+   This one gets more pressing as you grow. It was 12 owners last week.
+
+3. ONE QUESTION ABOUT TAX.
+
+   Does the renter still pay $132.22 when the owner is NOT registered for
+   GST/QST?
+
+   Your table says the owner gets "85 $ only" if they are not registered, but it
+   does not say whether the renter pays less in that case. We have assumed the
+   renter pays the same $132.22 and Atussa sends the full $17.22 of tax to the
+   government.
+
+   This is not a rare case: none of your 21 owners has a tax number recorded, so
+   it is the only situation that happens right now. If we have it the wrong way
+   round, we are collecting the right amount but sending the wrong tax on every
+   booking.
+
+4. FIREBASE DETAILS FOR PUSH NOTIFICATIONS.
+
+   You asked where to get these. In the Firebase console, open your project,
+   then Project settings, then the "Service accounts" tab, then "Generate new
+   private key". That downloads a JSON file - send us that file and push
+   notifications will start working. Everything else for them is already built.
+
+
+A NOTE ON DEPOSITS
+
+   Only 3 of your 37 listings have a deposit amount set by the owner. The rest
+   have nothing, which the system treats as "the owner was never asked" rather
+   than "this item needs no deposit".
+
+   The deposit machinery is built and working, but it can only hold what an
+   owner has asked for. The app needs a deposit field on the Add Item screen
+   before this does much, and we have told the app developer.
+
+
+ALSO WORTH KNOWING
+
+- Five old listings (three "Nike Jordan Jacket", one "product new", one
+  "Jacket") do not fit anywhere in the new category tree. Someone needs to
+  decide where they belong, or they can be hidden.
+
+- Two smaller questions are still open from our side: how long an unpaid
+  booking should wait before it is cancelled, and what exactly marks a rental
+  as finished. We have deliberately not guessed at either, because both of them
+  end somebody's booking.
+
+- The next piece of work is the admin pages for all of this - the claims queue,
+  the legal documents page, and the listing review queue. The functions all
+  exist; the screens to use them do not yet.
+
+Happy to walk through any of this.
+
+Thanks
+
+(All the figures above were checked against the live system on 10 December 2026.)
