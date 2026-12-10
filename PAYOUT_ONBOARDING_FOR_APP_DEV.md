@@ -48,7 +48,7 @@ moment when they care.
 
 ```jsonc
 {
-  "state": "not_connected",   // not_connected | incomplete | restricted | enabled
+  "state": "not_connected",   // not_connected | pending | restricted | active
   "connected": false,
   "payoutsEnabled": false,    // false = cannot receive money, full stop
   "chargesEnabled": false,
@@ -68,6 +68,10 @@ deliberately, so the app and the admin panel cannot disagree about whether someb
 
 Use the others only for the detail line: `requirementsDue` to say *what* Stripe wants,
 `bankLast4` to confirm success ("paying out to ••1234").
+
+The four `state` values are `not_connected` (never started), `pending` (started, Stripe still wants
+something), `restricted` (Stripe has blocked it — read `disabledReason`) and `active` (done). Only
+`active` means money can move, and it is the same thing as `payoutsEnabled: true`.
 
 `POST /users/payout-account/onboarding-link` returns a fresh **single-use** Stripe URL. Open it in a
 webview or external browser. `PayoutController` already does this, so the work is wiring, not new
