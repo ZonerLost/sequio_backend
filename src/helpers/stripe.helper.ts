@@ -512,12 +512,22 @@ export const getPaymentIntent = async (
  */
 export const capturePaymentIntent = async (
   paymentIntentId: string,
-  idempotencyKey?: string
+  idempotencyKey?: string,
+  /**
+   * Capture **less** than was authorized, in cents. Used for a security deposit, where the hold is
+   * the owner's stated amount and what is actually owed is whatever a late return and a damage
+   * claim came to — usually less, sometimes nothing.
+   *
+   * Omitted captures the full authorization, which is right for a rental charge and wrong for a
+   * deposit. Stripe releases the uncaptured remainder automatically, so a partial capture is also
+   * how the renter gets the rest of their hold back without a second call.
+   */
+  amountToCapture?: number
 ): Promise<StripePaymentIntent> => {
   return stripeRequest<StripePaymentIntent>(
     "POST",
     `/payment_intents/${paymentIntentId}/capture`,
-    {},
+    amountToCapture !== undefined ? { amount_to_capture: amountToCapture } : {},
     idempotencyKey ?? `capture-${paymentIntentId}`
   );
 };

@@ -45,6 +45,7 @@ export const FRENCH_SOURCE: Record<string, "client" | "ours"> = {
   booking_request: "client",
   instant_booking_owner: "ours",
   deposit_released: "ours",
+  deposit_settled: "ours",
   capture_failed: "ours",
   booking_cancelled_unpaid: "ours",
   booking_cancelled_unpaid_owner: "ours",
@@ -147,6 +148,26 @@ export const NOTIFICATION_MESSAGES = {
       body:
         "La retenue de {amount} pour « {itemTitle} » a été libérée. Ta banque peut prendre " +
         "quelques jours à l'afficher.",
+    },
+  },
+
+  /**
+   * The deposit was settled: some of it taken, the rest freed.
+   *
+   * Says **both** numbers, because a renter told only "we took $40" does not know whether the other
+   * $160 is coming back. The reason is included for the same purpose — a charge against a deposit
+   * with no explanation is the kind of thing that becomes a chargeback.
+   */
+  deposit_settled: {
+    en: {
+      title: "Deposit settled",
+      body: `{amount} was taken from your deposit for "{itemTitle}" ({reason}). {released} has been released.`,
+    },
+    fr: {
+      title: "Dépôt réglé",
+      body:
+        "{amount} a été prélevé de ton dépôt pour « {itemTitle} » ({reason}). {released} a été " +
+        "libéré.",
     },
   },
 

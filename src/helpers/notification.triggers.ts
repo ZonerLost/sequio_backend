@@ -83,6 +83,33 @@ export async function notifyBookingCancelledUnpaid(
 }
 
 /**
+ * The deposit was settled — part taken, the rest freed.
+ *
+ * **Both figures go to the renter**, because being told only what was taken leaves them not knowing
+ * whether the rest is coming back. The reason goes too: a charge against a deposit with no
+ * explanation is the sort of thing that becomes a chargeback.
+ */
+export async function notifyDepositSettled(
+  renterId: string,
+  itemTitle: string,
+  capturedCents: number,
+  releasedCents: number,
+  reason: string,
+  bookingId: string
+): Promise<void> {
+  await notificationService.send({
+    userId: renterId,
+    type: "payment_received",
+    i18n: {
+      key: "deposit_settled",
+      params: { itemTitle, reason },
+      money: { amount: capturedCents, released: releasedCents },
+    },
+    data: { bookingId, screen: "booking_detail" },
+  });
+}
+
+/**
  * The deposit hold was released.
  *
  * The renter only — the owner has nothing to do about it, and telling them "the deposit is gone"

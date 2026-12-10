@@ -129,7 +129,7 @@ scheduler work.
 
 ---
 
-## Phase C — Security deposit — **amount, window, warning, hold and release done; the capture waits on D/E**
+## Phase C — Security deposit — **DONE 2026-12-10**
 
 §2, and the largest single piece. Blocked on A1.
 
