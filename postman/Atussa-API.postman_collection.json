@@ -1055,6 +1055,321 @@
           }
         },
         {
+          "name": "Owner cancellations, for the three-strike review",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/owner-cancellations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "owner-cancellations"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "The queue behind section 7.1's *\"Atussa staff decide if the reason is OK or not\"*. Every owner cancellation writes a row, **including the ones the system waived** — without that there would be nowhere honest for a reinstatement to start from, and the history would show every waived cancellation as \"strike 0\".\n\nWhether a reason counts is only a **default**: the reason is the owner's unverified claim, so `theft`, `damaged_or_unavailable`, `emergency`, `force_majeure` and `deposit_hold_failed` are waived while `scheduling_conflict`, `double_booking`, `no_longer_renting` and `other` count. An owner filing a scheduling conflict as force majeure is caught by a human here, not by the table.\n"
+          }
+        },
+        {
+          "name": "Excuse or reinstate a strike",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"excused\": false,\n  \"note\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/owner-cancellations/:id/review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "owner-cancellations",
+                ":id",
+                "review"
+              ]
+            },
+            "description": "`excused: true` lifts a strike the system recorded; `false` reinstates one it waived. The row is **never deleted** — the history of a decision has to survive the decision being changed, so this flips `countsAsStrike`, which is what the rolling 90-day count reads.\n\n**Reinstating does not re-suspend automatically.** That is a judgement for the administrator already looking at the case, not a side effect of this call.\n\n`note` is required in both directions: an administrator who excuses or reinstates months later has a reason, and a bare decision is indefensible if the owner appeals.\n"
+          }
+        },
+        {
+          "name": "Lift an owner's suspension (the appeal outcome)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/users/:id/lift-suspension",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "users",
+                ":id",
+                "lift-suspension"
+              ]
+            },
+            "description": "Clears `ownerSuspendedUntil` **without touching the strikes behind it**. The two are separate on purpose: an appeal that succeeds should let the owner take bookings again, but it does not erase the cancellations that got them there, and a future third strike must still count.\n\nA suspension otherwise lapses on its own — `ownerSuspendedUntil` is a date read at booking time, so a value in the past is simply not a suspension and no job is needed to unset it.\n"
+          }
+        },
+        {
+          "name": "Cancel a booking as an administrator",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/bookings/:id/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "bookings",
+                ":id",
+                "cancel"
+              ]
+            },
+            "description": "Records `cancelledByAdmin` beside the cancellation, so the audit trail survives — without that field on the schema, strict mode would drop it silently and an administrator's cancellation would be indistinguishable from the renter's own.\n"
+          }
+        },
+        {
+          "name": "Bookings over time, for the dashboard chart",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/bookings/series",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "bookings",
+                "series"
+              ],
+              "query": [
+                {
+                  "key": "start",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "end",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Counts bucketed by date. Narrow with `start` and `end`."
+          }
+        },
+        {
+          "name": "The conversation behind a dispute",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/disputes/:id/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "disputes",
+                ":id",
+                "messages"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "100",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "The booking's chat, so an administrator reading a dispute sees what the two parties actually said to each other rather than only the complaint.\n"
+          }
+        },
+        {
+          "name": "Every notification sent, for support",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Notifications are stored **rendered**, because a push is drawn by the operating system from `title`/`body` — so this is the record of exactly what a member was shown, in the language they were shown it in. That is what makes it useful when somebody says they were never told.\n"
+          }
+        },
+        {
+          "name": "Read the notification mute switches",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/notifications/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "notifications",
+                "settings"
+              ]
+            },
+            "description": "What `notificationService.send()` consults on every notification. **No settings document means send everything** — absent is \"nothing has been configured\", not \"everything is muted\", which is the only safe reading of a missing switch (DO-NOT #13).\n\nMuting means **not creating the row at all**, deliberately. A stored-but-hidden notification would still drive unread counts and would reappear the moment the switch flipped back.\n"
+          }
+        },
+        {
+          "name": "Mute a notification type, or all of them",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": false,\n  \"muted\": [\n    \"\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/notifications/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "notifications",
+                "settings"
+              ]
+            },
+            "description": "Cached for a short time inside the notification service, so a change takes effect within about a minute rather than instantly.\n"
+          }
+        },
+        {
           "name": "The missing item turned up",
           "request": {
             "method": "PUT",
@@ -5606,6 +5921,53 @@
               ]
             },
             "description": "Deletes the address. If the deleted address was the default, the next most recent address is automatically promoted to default.\n"
+          }
+        },
+        {
+          "name": "Identity verification status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/identity",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "identity"
+              ]
+            },
+            "description": "Section 6.1's ID check. **No document ever reaches this database** — Stripe collects the photograph and the selfie, compares them and keeps the file; this holds a session id, a status and a date. A breach here exposes nothing a passport scan would, which is the whole point of the integration. Never add a document, a name read off one, or a date of birth extracted from one.\n\nReturns all four states, not only `verified`: somebody whose check failed needs to be told why, which is what `lastError` is for.\n\n`IDENTITY_VERIFICATION` is **off by default**, and here the reason is money rather than data — the check works on day one and costs about $2 per member, which nobody has put against the 15% + 15%.\n"
+          }
+        },
+        {
+          "name": "Start (or resume) an identity check",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/identity/session",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "identity",
+                "session"
+              ]
+            },
+            "description": "Returns a Stripe hosted-flow URL for the member to open.\n\n**A second tap reuses the open session.** Each created session is a potential charge, so an existing one is fetched and a new one created only when there is none or it was cancelled. A member who is already verified is refused with 409 rather than charged again.\n\n**The webhook completes the check, not the return URL** — Stripe sends the member back before the comparison has finished, so a client that treats the redirect as success will show a verified badge to somebody who has not passed.\n\nOnly a user id goes into the Stripe metadata. A name or an email there would be identity data leaving the database for no reason.\n"
           }
         }
       ]

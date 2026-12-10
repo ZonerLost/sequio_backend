@@ -750,3 +750,248 @@
  *       404:
  *         description: User not found
  */
+
+/**
+ * @swagger
+ * /admin/owner-cancellations:
+ *   get:
+ *     tags: [Admin]
+ *     summary: Owner cancellations, for the three-strike review
+ *     description: >
+ *       The queue behind section 7.1's *"Atussa staff decide if the reason is OK or not"*. Every
+ *       owner cancellation writes a row, **including the ones the system waived** — without that
+ *       there would be nowhere honest for a reinstatement to start from, and the history would show
+ *       every waived cancellation as "strike 0".
+ *
+ *
+ *       Whether a reason counts is only a **default**: the reason is the owner's unverified claim,
+ *       so `theft`, `damaged_or_unavailable`, `emergency`, `force_majeure` and
+ *       `deposit_hold_failed` are waived while `scheduling_conflict`, `double_booking`,
+ *       `no_longer_renting` and `other` count. An owner filing a scheduling conflict as force
+ *       majeure is caught by a human here, not by the table.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, default: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 10 }
+ *       - in: query
+ *         name: status
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: The cancellations, newest first.
+ */
+
+/**
+ * @swagger
+ * /admin/owner-cancellations/{id}/review:
+ *   put:
+ *     tags: [Admin]
+ *     summary: Excuse or reinstate a strike
+ *     description: >
+ *       `excused: true` lifts a strike the system recorded; `false` reinstates one it waived. The
+ *       row is **never deleted** — the history of a decision has to survive the decision being
+ *       changed, so this flips `countsAsStrike`, which is what the rolling 90-day count reads.
+ *
+ *
+ *       **Reinstating does not re-suspend automatically.** That is a judgement for the
+ *       administrator already looking at the case, not a side effect of this call.
+ *
+ *
+ *       `note` is required in both directions: an administrator who excuses or reinstates months
+ *       later has a reason, and a bare decision is indefensible if the owner appeals.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [excused, note]
+ *             properties:
+ *               excused: { type: boolean }
+ *               note: { type: string }
+ *     responses:
+ *       200:
+ *         description: Reviewed.
+ *       404:
+ *         description: No such cancellation.
+ */
+
+/**
+ * @swagger
+ * /admin/users/{id}/lift-suspension:
+ *   put:
+ *     tags: [Admin]
+ *     summary: Lift an owner's suspension (the appeal outcome)
+ *     description: >
+ *       Clears `ownerSuspendedUntil` **without touching the strikes behind it**. The two are
+ *       separate on purpose: an appeal that succeeds should let the owner take bookings again, but
+ *       it does not erase the cancellations that got them there, and a future third strike must
+ *       still count.
+ *
+ *
+ *       A suspension otherwise lapses on its own — `ownerSuspendedUntil` is a date read at booking
+ *       time, so a value in the past is simply not a suspension and no job is needed to unset it.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Lifted.
+ *       404:
+ *         description: No such user.
+ */
+
+/**
+ * @swagger
+ * /admin/bookings/{id}/cancel:
+ *   put:
+ *     tags: [Admin]
+ *     summary: Cancel a booking as an administrator
+ *     description: >
+ *       Records `cancelledByAdmin` beside the cancellation, so the audit trail survives — without
+ *       that field on the schema, strict mode would drop it silently and an administrator's
+ *       cancellation would be indistinguishable from the renter's own.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               reason: { type: string }
+ *     responses:
+ *       200:
+ *         description: Cancelled.
+ */
+
+/**
+ * @swagger
+ * /admin/bookings/series:
+ *   get:
+ *     tags: [Admin]
+ *     summary: Bookings over time, for the dashboard chart
+ *     description: Counts bucketed by date. Narrow with `start` and `end`.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: query
+ *         name: start
+ *         schema: { type: string, format: date }
+ *       - in: query
+ *         name: end
+ *         schema: { type: string, format: date }
+ *     responses:
+ *       200:
+ *         description: The series.
+ */
+
+/**
+ * @swagger
+ * /admin/disputes/{id}/messages:
+ *   get:
+ *     tags: [Admin]
+ *     summary: The conversation behind a dispute
+ *     description: >
+ *       The booking's chat, so an administrator reading a dispute sees what the two parties actually
+ *       said to each other rather than only the complaint.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 100 }
+ *     responses:
+ *       200:
+ *         description: The messages.
+ */
+
+/**
+ * @swagger
+ * /admin/notifications:
+ *   get:
+ *     tags: [Admin]
+ *     summary: Every notification sent, for support
+ *     description: >
+ *       Notifications are stored **rendered**, because a push is drawn by the operating system from
+ *       `title`/`body` — so this is the record of exactly what a member was shown, in the language
+ *       they were shown it in. That is what makes it useful when somebody says they were never told.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, default: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 10 }
+ *       - in: query
+ *         name: type
+ *         schema: { type: string }
+ *       - in: query
+ *         name: search
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: The notifications, newest first.
+ */
+
+/**
+ * @swagger
+ * /admin/notifications/settings:
+ *   get:
+ *     tags: [Admin]
+ *     summary: Read the notification mute switches
+ *     description: >
+ *       What `notificationService.send()` consults on every notification. **No settings document
+ *       means send everything** — absent is "nothing has been configured", not "everything is
+ *       muted", which is the only safe reading of a missing switch (DO-NOT #13).
+ *
+ *
+ *       Muting means **not creating the row at all**, deliberately. A stored-but-hidden notification
+ *       would still drive unread counts and would reappear the moment the switch flipped back.
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200:
+ *         description: "`{ enabled, muted: string[] }`"
+ *   put:
+ *     tags: [Admin]
+ *     summary: Mute a notification type, or all of them
+ *     description: >
+ *       Cached for a short time inside the notification service, so a change takes effect within
+ *       about a minute rather than instantly.
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               enabled: { type: boolean }
+ *               muted:
+ *                 type: array
+ *                 items: { type: string }
+ *     responses:
+ *       200:
+ *         description: Saved.
+ */

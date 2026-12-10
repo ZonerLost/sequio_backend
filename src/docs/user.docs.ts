@@ -364,3 +364,60 @@
  *         verifiedAt: { type: string, format: date-time, readOnly: true }
  *         verificationNote: { type: string, readOnly: true }
  */
+
+/**
+ * @swagger
+ * /users/identity:
+ *   get:
+ *     tags: [Users]
+ *     summary: Identity verification status
+ *     description: >
+ *       Section 6.1's ID check. **No document ever reaches this database** — Stripe collects the
+ *       photograph and the selfie, compares them and keeps the file; this holds a session id, a
+ *       status and a date. A breach here exposes nothing a passport scan would, which is the whole
+ *       point of the integration. Never add a document, a name read off one, or a date of birth
+ *       extracted from one.
+ *
+ *
+ *       Returns all four states, not only `verified`: somebody whose check failed needs to be told
+ *       why, which is what `lastError` is for.
+ *
+ *
+ *       `IDENTITY_VERIFICATION` is **off by default**, and here the reason is money rather than
+ *       data — the check works on day one and costs about $2 per member, which nobody has put
+ *       against the 15% + 15%.
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200:
+ *         description: "`{ status, verifiedAt, lastError, required }`"
+ */
+
+/**
+ * @swagger
+ * /users/identity/session:
+ *   post:
+ *     tags: [Users]
+ *     summary: Start (or resume) an identity check
+ *     description: >
+ *       Returns a Stripe hosted-flow URL for the member to open.
+ *
+ *
+ *       **A second tap reuses the open session.** Each created session is a potential charge, so an
+ *       existing one is fetched and a new one created only when there is none or it was cancelled.
+ *       A member who is already verified is refused with 409 rather than charged again.
+ *
+ *
+ *       **The webhook completes the check, not the return URL** — Stripe sends the member back
+ *       before the comparison has finished, so a client that treats the redirect as success will
+ *       show a verified badge to somebody who has not passed.
+ *
+ *
+ *       Only a user id goes into the Stripe metadata. A name or an email there would be identity
+ *       data leaving the database for no reason.
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200:
+ *         description: "`{ sessionId, url, status }`"
+ *       409:
+ *         description: Already verified.
+ */
