@@ -172,6 +172,12 @@ export interface IBooking extends Document {
    * to release a hold while a dispute is open. A separate table would have needed that interlock
    * written again, and forgetting it would release the deposit out from under the case.
    */
+  /**
+   * Set when an extension was approved (§3). The original `pricing` is **not** rewritten — the extra
+   * days' cost lives on the `ExtensionRequest`, because repricing a rental the renter already paid
+   * for would silently change what they agreed to.
+   */
+  extendedAt?: Date;
   notReturned?: {
     reportedAt?: Date;
     reportedBy?: mongoose.Types.ObjectId;
@@ -380,6 +386,7 @@ const BookingSchema = new Schema<IBooking>(
     },
     // Bookings written before 2026-10-07 have no value here. A reader must treat a missing
     // paymentStatus as "unpaid" rather than assuming the default was applied retroactively.
+    extendedAt: { type: Date },
     notReturned: {
       reportedAt: { type: Date },
       reportedBy: { type: Schema.Types.ObjectId, ref: "User" },

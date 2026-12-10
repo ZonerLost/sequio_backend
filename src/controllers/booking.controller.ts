@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { BookingService } from "../services/booking.service";
 import { OwnerCancellationService } from "../services/owner-cancellation.service";
 import { notReturnedService } from "../services/not-returned.service";
+import { extensionRequestService } from "../services/extension-request.service";
 import { RefundRequestService } from "../services/refund-request.service";
 import { sendSuccess, sendCreated } from "../helpers/response.helper";
 
@@ -50,6 +51,53 @@ export class BookingController {
         String(req.body.note)
       );
       sendSuccess(res, "Item marked as returned", result);
+    } catch (err) { next(err); }
+  }
+
+  // ── Extensions (§3) ───────────────────────────────────────
+
+  async requestExtension(req: Request, res: Response, next: NextFunction) {
+    try {
+      const created = await extensionRequestService.request(
+        String(req.params.id),
+        req.user!.userId,
+        new Date(req.body.requestedEndDate),
+        req.body.message
+      );
+      sendCreated(res, "Extension requested", created);
+    } catch (err) { next(err); }
+  }
+
+  async decideExtension(req: Request, res: Response, next: NextFunction) {
+    try {
+      const decided = await extensionRequestService.decide(
+        String(req.params.requestId),
+        req.user!.userId,
+        Boolean(req.body.approve),
+        req.body.note
+      );
+      sendSuccess(res, req.body.approve ? "Extension approved" : "Extension declined", decided);
+    } catch (err) { next(err); }
+  }
+
+  async withdrawExtension(req: Request, res: Response, next: NextFunction) {
+    try {
+      const withdrawn = await extensionRequestService.withdraw(
+        String(req.params.requestId),
+        req.user!.userId
+      );
+      sendSuccess(res, "Extension request withdrawn", withdrawn);
+    } catch (err) { next(err); }
+  }
+
+  /** Both sides see their own, each row tagged with `myRole` — the same shape as disputes. */
+  async getMyExtensions(req: Request, res: Response, next: NextFunction) {
+    try {
+      const rows = await extensionRequestService.listMine(
+        req.user!.userId,
+        (req.query.role as "renter" | "owner" | "all") ?? "all"
+      );
+      sendSuccess(res, "Extension requests retrieved", rows);
     } catch (err) { next(err); }
   }
 

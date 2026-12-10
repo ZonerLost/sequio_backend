@@ -17,6 +17,8 @@ import {
   refundDecisionSchema,
   refundRequestQuerySchema,
   reportNotReturnedSchema,
+  requestExtensionSchema,
+  decideExtensionSchema,
 } from "../validators/booking.validator";
 
 const router = Router();
@@ -47,6 +49,24 @@ router.put(
 );
 router.put("/refund-requests/:requestId/withdraw", ctrl.withdrawRefundRequest.bind(ctrl));
 
+/**
+ * Extensions — section 3. *"Renter asks, owner accepts, extra days charged as a normal rental."*
+ *
+ * **These three live above `GET /:id` and that is not cosmetic.** Placed below it, a request to
+ * `/bookings/extensions` is matched by `/:id` with `id = "extensions"` and answers 400 "Invalid ID
+ * format" — DO-NOT #1, which this very file already demonstrates with `/refund-requests` above.
+ * Written below it first, caught by reading the route order rather than by anything failing.
+ *
+ * `:requestId` rather than `:id`, because these address the request and not the booking.
+ */
+router.get("/extensions", ctrl.getMyExtensions.bind(ctrl));
+router.put(
+  "/extensions/:requestId/decide",
+  validate(decideExtensionSchema),
+  ctrl.decideExtension.bind(ctrl)
+);
+router.put("/extensions/:requestId/withdraw", ctrl.withdrawExtension.bind(ctrl));
+
 router.get("/:id", ctrl.getBookingById.bind(ctrl));
 router.get("/:id/cancellation-quote", ctrl.getCancellationQuote.bind(ctrl));
 router.get("/:id/refund-requests", ctrl.getBookingRefundRequests.bind(ctrl));
@@ -71,6 +91,12 @@ router.put(
   ctrl.ownerCancelBooking.bind(ctrl)
 );
 router.put("/:id/handover", validate(confirmHandoverSchema), ctrl.confirmHandover.bind(ctrl));
+/** The renter asks. Among the other `/:id` routes, which is where it belongs. */
+router.post(
+  "/:id/extension",
+  validate(requestExtensionSchema),
+  ctrl.requestExtension.bind(ctrl)
+);
 router.put("/:id/return", validate(confirmReturnSchema), ctrl.confirmReturn.bind(ctrl));
 /**
  * Section 3: the owner reports the item as not returned. Opens an hour after the planned end.

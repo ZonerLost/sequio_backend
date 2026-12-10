@@ -83,6 +83,63 @@ export async function notifyBookingCancelledUnpaid(
 }
 
 /**
+ * The renter wants longer — told to the owner.
+ *
+ * Carries what the **owner would earn**, not what the renter would pay. Those are different numbers
+ * and showing an owner the renter's total invites them to think that is their share.
+ */
+export async function notifyExtensionRequested(
+  ownerId: string,
+  itemTitle: string,
+  days: number,
+  ownerEarningsCents: number,
+  bookingId: string
+): Promise<void> {
+  await notificationService.send({
+    userId: ownerId,
+    type: "booking_request",
+    i18n: {
+      key: "extension_requested",
+      params: { itemTitle, days },
+      money: { earnings: ownerEarningsCents },
+    },
+    data: { bookingId, screen: "booking_detail" },
+  });
+}
+
+/**
+ * The owner's answer — told to the renter, with the owner's reason when it is a no.
+ *
+ * A renter planning around the answer and refused in silence contacts support; refused with a
+ * reason, they return the item on time. Which is the whole point of telling them at all.
+ */
+export async function notifyExtensionDecided(
+  renterId: string,
+  itemTitle: string,
+  approved: boolean,
+  days: number,
+  extraCostCents: number,
+  note: string | null,
+  bookingId: string
+): Promise<void> {
+  await notificationService.send({
+    userId: renterId,
+    type: approved ? "booking_accepted" : "booking_declined",
+    i18n: approved
+      ? {
+          key: "extension_approved",
+          params: { itemTitle, days },
+          money: { amount: extraCostCents },
+        }
+      : {
+          key: "extension_declined",
+          params: { itemTitle, note: note ?? "no reason given" },
+        },
+    data: { bookingId, screen: "booking_detail" },
+  });
+}
+
+/**
  * The owner has reported the item as not returned.
  *
  * The renter only. The owner already knows — they pressed the button — and the point of this message

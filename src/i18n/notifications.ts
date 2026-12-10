@@ -47,6 +47,9 @@ export const FRENCH_SOURCE: Record<string, "client" | "ours"> = {
   deposit_released: "ours",
   deposit_settled: "ours",
   item_not_returned: "ours",
+  extension_requested: "ours",
+  extension_approved: "ours",
+  extension_declined: "ours",
   capture_failed: "ours",
   booking_cancelled_unpaid: "ours",
   booking_cancelled_unpaid_owner: "ours",
@@ -191,6 +194,54 @@ export const NOTIFICATION_MESSAGES = {
         "Le propriétaire a signalé que « {itemTitle} » n'a pas été retourné. Retourne-le ou " +
         "contacte-le dans les {hours} heures, sinon ton compte sera bloqué pour la location et ton " +
         "dépôt pourra être prélevé.",
+    },
+  },
+
+  /**
+   * The renter wants longer. Told to the **owner**, with what they would earn rather than what the
+   * renter would pay — those are different numbers and the owner's is the one they are deciding on.
+   */
+  extension_requested: {
+    en: {
+      title: "Extension requested",
+      body: `Your renter wants {days} more day(s) with "{itemTitle}". You would earn {earnings}.`,
+    },
+    fr: {
+      title: "Prolongation demandée",
+      body:
+        "Ton locataire souhaite garder « {itemTitle} » {days} jour(s) de plus. Tu gagnerais " +
+        "{earnings}.",
+    },
+  },
+
+  /** Approved. The renter is told what it costs them, which is the number they care about. */
+  extension_approved: {
+    en: {
+      title: "Extension approved",
+      body: `The owner approved {days} more day(s) with "{itemTitle}". The extra {amount} will be charged.`,
+    },
+    fr: {
+      title: "Prolongation acceptée",
+      body:
+        "Le propriétaire a accepté {days} jour(s) de plus pour « {itemTitle} ». Le montant " +
+        "supplémentaire de {amount} sera prélevé.",
+    },
+  },
+
+  /**
+   * Declined, **with the owner's reason**. A renter planning around the answer and refused in
+   * silence will ask support; refused with a reason, they return the item on time.
+   */
+  extension_declined: {
+    en: {
+      title: "Extension declined",
+      body: `The owner cannot extend "{itemTitle}": {note}. Please return it as originally agreed.`,
+    },
+    fr: {
+      title: "Prolongation refusée",
+      body:
+        "Le propriétaire ne peut pas prolonger « {itemTitle} » : {note}. Merci de le retourner " +
+        "comme prévu.",
     },
   },
 

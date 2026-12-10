@@ -908,3 +908,163 @@
  *       403:
  *         description: Not an administrator.
  */
+
+/**
+ * @swagger
+ * /bookings/{id}/extension:
+ *   post:
+ *     tags: [Bookings]
+ *     summary: Ask to keep the item longer
+ *     description: >
+ *       Section 3. *"Renter asks, owner accepts, extra days charged as a normal rental."* Renter
+ *       only, and only while the rental is live — extending a finished rental is a new booking, and
+ *       extending a cancelled one is nothing at all.
+ *
+ *
+ *       **The extra days are priced at the booking's own rate and pricing model**, not the listing's
+ *       current price. An owner who raised their daily rate yesterday does not get to reprice a
+ *       rental already under way, for the same reason a refund reads the stored breakdown rather than
+ *       the live model. The quote is frozen onto the request so the owner's screen and the renter's
+ *       screen show one number.
+ *
+ *
+ *       **Days are counted as calendar days.** Asking for "two more days" adds two, not three — the
+ *       difference matters because dividing milliseconds and taking the ceiling overcharges by a day
+ *       almost every time.
+ *
+ *
+ *       Refused with **409** when somebody else has already booked those dates. That is checked here
+ *       *and* again at approval, because the dates can go in between.
+ *
+ *
+ *       One pending request per booking. A withdrawn or declined one does not bar asking again — a
+ *       renter refused three days may reasonably ask for one.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [requestedEndDate]
+ *             properties:
+ *               requestedEndDate: { type: string, format: date-time }
+ *               message: { type: string, maxLength: 1000 }
+ *     responses:
+ *       201:
+ *         description: >
+ *           Requested. Carries `extraDays`, `extraCostCents` (what the renter pays),
+ *           `ownerEarningsCents` (what the owner gets — a different number) and
+ *           `exceedsDepositHoldWindow`.
+ *       400:
+ *         description: Not a later date, or the rental is no longer live.
+ *       403:
+ *         description: Not the renter.
+ *       409:
+ *         description: Those dates are taken, or a request is already pending.
+ */
+
+/**
+ * @swagger
+ * /bookings/extensions:
+ *   get:
+ *     tags: [Bookings]
+ *     summary: Extension requests, both sides
+ *     description: >
+ *       Every request this member is party to, each row tagged **`myRole`** (`renter` or `owner`) —
+ *       the same shape as `GET /disputes/my`. An owner with a decision to make and a renter waiting
+ *       on one are looking at the same request.
+ *
+ *
+ *       Narrow with `?role=renter|owner|all`.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: query
+ *         name: role
+ *         schema: { type: string, enum: [renter, owner, all] }
+ *     responses:
+ *       200:
+ *         description: The requests, newest first.
+ */
+
+/**
+ * @swagger
+ * /bookings/extensions/{requestId}/decide:
+ *   put:
+ *     tags: [Bookings]
+ *     summary: Approve or decline an extension
+ *     description: >
+ *       Owner only. **Approving moves the booking's end date and `totalDays`, and nothing else** —
+ *       the original `pricing` is deliberately not rewritten, because repricing a rental the renter
+ *       has already paid for would silently change what they agreed to. The extra days' cost stays
+ *       on the request.
+ *
+ *
+ *       It also moves the **deposit hold's window** out to the new end plus three days. The hold is
+ *       **not** re-authorized: a card authorization cannot be extended, and taking a second one is
+ *       the renewal that is deliberately not built. Whether the authorization survives that long is
+ *       what `exceedsDepositHoldWindow` warned about when the request was made.
+ *
+ *
+ *       **A decline requires a `note`.** The renter is planning around this answer, and refused in
+ *       silence they will contact support rather than return the item on time.
+ *
+ *
+ *       Re-checks the dates before approving, so an extension cannot double-book an item that was
+ *       taken since the request was opened.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: requestId
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [approve]
+ *             properties:
+ *               approve: { type: boolean }
+ *               note:
+ *                 type: string
+ *                 maxLength: 1000
+ *                 description: Required when declining.
+ *     responses:
+ *       200:
+ *         description: Decided.
+ *       400:
+ *         description: A decline with no reason, or the rental is no longer live.
+ *       403:
+ *         description: Not the owner.
+ *       409:
+ *         description: Already decided, or the dates have since been taken.
+ */
+
+/**
+ * @swagger
+ * /bookings/extensions/{requestId}/withdraw:
+ *   put:
+ *     tags: [Bookings]
+ *     summary: Withdraw an extension request
+ *     description: >
+ *       Renter only, and only while it is still pending. A withdrawn request does not bar asking
+ *       again, because the index that enforces one-at-a-time is partial on `pending`.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: requestId
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Withdrawn.
+ *       404:
+ *         description: No pending request of yours.
+ */

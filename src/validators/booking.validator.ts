@@ -194,3 +194,24 @@ export const markItemReturnedSchema = Joi.object({
     "string.min": "Say what happened in at least 10 characters — this closes a case and lifts a block.",
   }),
 });
+
+/**
+ * Section 3's extension request. `requestedEndDate` must be in the future — asking to extend to a
+ * date already past is asking for nothing, and the service would compute zero extra days.
+ */
+export const requestExtensionSchema = Joi.object({
+  requestedEndDate: Joi.date().greater("now").required().messages({
+    "date.greater": "The new end date has to be in the future.",
+  }),
+  message: Joi.string().trim().max(1000).allow("", null).optional(),
+});
+
+/**
+ * The owner's answer. `note` is validated as optional here and **required for a decline by the
+ * service**, which is where the two cases are distinguishable — a Joi `when` on `approve` would
+ * work, but the message belongs next to the reason it exists.
+ */
+export const decideExtensionSchema = Joi.object({
+  approve: Joi.boolean().required(),
+  note: Joi.string().trim().max(1000).allow("", null).optional(),
+});
