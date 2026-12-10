@@ -83,6 +83,37 @@ export async function notifyBookingCancelledUnpaid(
 }
 
 /**
+ * Section 9's inspection reminders, one call for all three stages.
+ *
+ * One function rather than three, because the only thing that differs is the key: a stage is not a
+ * different kind of event, and three near-identical triggers would drift the moment one of them was
+ * edited.
+ */
+export async function notifyInspectionStage(
+  userId: string,
+  itemTitle: string,
+  key:
+    | "inspection_reminder_12h"
+    | "inspection_reminder_22h"
+    | "inspection_window_closed_owner"
+    | "inspection_window_closed_renter",
+  bookingId: string
+): Promise<void> {
+  await notificationService.send({
+    userId,
+    /**
+     * One type for all four. `booking_completed` was the tempting choice for the close, and it
+     * would be a lie: the booking is **not** complete, auto-completion is not built, and what marks
+     * a rental complete is still an open question with the client. A type that says "completed"
+     * would have the app render a finished rental on the strength of a reminder.
+     */
+    type: "inspection_reminder",
+    i18n: { key, params: { itemTitle } },
+    data: { bookingId, screen: "booking_detail" },
+  });
+}
+
+/**
  * The renter wants longer — told to the owner.
  *
  * Carries what the **owner would earn**, not what the renter would pay. Those are different numbers

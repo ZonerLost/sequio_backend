@@ -23,6 +23,13 @@ export const NOTIFICATION_TYPES = [
   "refund_declined",
   /** Section 9: the photo prompt ~30 minutes before the scheduled return. */
   "return_photo_reminder",
+  /**
+   * Section 9's inspection window: the 12-hour and 22-hour nudges and the notice that it has
+   * shut. Deliberately **not** `booking_completed` for the close — the booking is not complete,
+   * and what marks a rental complete is still an open question with the client, so a type
+   * saying it is would be a claim nothing in the code supports.
+   */
+  "inspection_reminder",
   "review_received",
   "message_received",
   "dispute_opened",

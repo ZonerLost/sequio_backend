@@ -291,6 +291,18 @@ export interface IBooking extends Document {
    */
   reminders?: {
     returnPhotoSentAt?: Date;
+    /**
+     * Section 9's inspection reminder schedule, one marker per stage of the 24-hour claim window.
+     *
+     * Each means **handled, not necessarily sent** — a stage whose moment passed while the process
+     * was down is stamped without a notification, so it cannot fire a day late. The stored
+     * notification row is the record of what the owner actually received; this field only stops a
+     * stage firing twice. Absent means not yet handled, which is true of every booking predating
+     * this and needs no migration (DO-NOT #13).
+     */
+    inspection12hAt?: Date;
+    inspection22hAt?: Date;
+    inspection24hAt?: Date;
   };
   acceptedAt?: Date;
   cancelledAt?: Date;
@@ -493,6 +505,12 @@ const BookingSchema = new Schema<IBooking>(
     // Internal only: no Joi key anywhere, so a client cannot set it (DO-NOT #2).
     reminders: {
       returnPhotoSentAt: { type: Date },
+      // No `default` on any of these: a default on a nested path makes mongoose materialise the
+      // whole parent on every document, which is how a phantom `depositHold` appeared on all 25
+      // bookings. Absent is the "not handled" state and must stay absent.
+      inspection12hAt: { type: Date },
+      inspection22hAt: { type: Date },
+      inspection24hAt: { type: Date },
     },
     acceptedAt: Date,
     cancelledAt: Date,

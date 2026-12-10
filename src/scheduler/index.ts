@@ -8,6 +8,7 @@ import { expireUnpaidCapturesJob } from "./jobs/expire-unpaid-captures.job";
 import { placeDepositHoldsJob } from "./jobs/place-deposit-holds.job";
 import { releaseDepositHoldsJob } from "./jobs/release-deposit-holds.job";
 import { escalateNotReturnedJob } from "./jobs/escalate-not-returned.job";
+import { inspectionRemindersJob } from "./jobs/inspection-reminders.job";
 
 /**
  * The one place jobs are registered.
@@ -109,6 +110,21 @@ export const initScheduler = async (): Promise<void> => {
    * somebody over an item already back is the worst outcome available here.
    */
   registerJob(escalateNotReturnedJob);
+
+  /**
+   * Section 9's inspection reminders: 12, 22 and 24 hours into the owner's window to inspect a
+   * returned item and report a problem. The three that `return-photo-reminder` was written beside
+   * and could not include, because they count against the claim window.
+   *
+   * The clock is `returned.at`, which — unlike `startDate` and `endDate` — is a real instant, so
+   * this is the one deadline in the codebase that needs no zone and no clock source.
+   *
+   * A live dispute silences all three: an owner who has opened a claim has already reported a
+   * problem, and nudging them to do it again is the platform ignoring what it was told. A stage
+   * whose moment has passed lapses instead of firing late, because "you have 12 hours left" does
+   * not go stale, it goes false.
+   */
+  registerJob(inspectionRemindersJob);
   await startScheduler();
 };
 

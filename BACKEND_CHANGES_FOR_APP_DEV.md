@@ -42,6 +42,7 @@ dollars are expected — `amount: 4000` is read as $4,000 and refused by the cap
 | **Critical** | 16 | "tu" everywhere, and the four collection screens the client needs before rules they have already decided can be turned on |
 | **Now** | 17 | Live since 9 Dec: `paid_out` is reachable and the renter sees one number instead of a breakdown |
 | **Now** | 19 | Deposits and late returns are live: new booking fields, a deposit field on Add Item, the not-returned button, and a 403 a blocked renter can hit |
+| **Now** | 20 | Extensions need a screen each side; inspection reminders need only a new notification type handled, and must not be read as completion |
 | **Now** | 13 | Three rules deployed 5 Dec; two of them change responses you already read |
 | **Now** | 2 | Two unknown statuses are being written in production as of 17 Nov, automatically |
 | **Now** | 1 | A live state the app mishandles today |
@@ -1281,7 +1282,70 @@ If your UI assumes a cancellation was somebody's decision, that assumption is wr
 
 ---
 
+## 20. Two more things live: extensions, and the inspection reminders
+
+### 20a. "Request an extension" — a new screen each side
+
+Section 3. The renter asks, the owner accepts, the extra days are priced as a normal rental.
+
+| | |
+|---|---|
+| `POST /bookings/{id}/extension` | renter only, while the rental is live. Body `{ requestedEndDate, message? }` |
+| `GET /bookings/extensions` | both sides, each row tagged `myRole` — same shape as `GET /disputes/my` |
+| `PUT /bookings/extensions/{requestId}/decide` | owner only. `{ approve, note }` — **`note` is required to decline** |
+| `PUT /bookings/extensions/{requestId}/withdraw` | renter only, while pending |
+
+The request carries both figures and they are **different numbers**:
+
+- **`extraCostCents`** — what the renter pays. Show this to the renter.
+- **`ownerEarningsCents`** — what the owner gets. Show this to the owner on the Accept screen.
+
+Showing an owner the renter's total invites them to think that is their share.
+
+**Days are calendar days.** Asking for two more days adds two. If you compute a preview client-side,
+do not divide milliseconds and take the ceiling — that reads as three.
+
+**Handle the 409.** `POST .../extension` returns 409 when somebody else already has those dates, or
+when a request is already pending. Both are normal, both have a readable message.
+
+**Approving moves `endDate` and `totalDays` and nothing else.** `pricing` on the booking is
+deliberately unchanged — the original rental keeps the figures it was agreed at, and the extension's
+cost lives on the request. Do not recompute a total from `pricing` after an extension.
+
+### 20b. Inspection reminders — nothing to build, but expect the notifications
+
+Section 9's 12h / 22h / 24h schedule, counted from `returned.at`. Live now.
+
+- 12h and 22h go to the **owner** — nudges to inspect and report.
+- 24h goes to **both**: the owner can no longer report, the renter learns nothing was reported.
+
+They carry **`type: "inspection_reminder"`**, which is a new value in the notification type list. If
+you switch on `type`, add a case or let it fall through to a default — the `title` and `body` are
+already rendered in the recipient's language, so a default renders correctly.
+
+**It is deliberately not `booking_completed`.** The booking is not complete when this arrives. If
+you treat the close as completion, you will show a finished rental while the booking is still
+`returned_awaiting_inspection`.
+
+A reminder is **not** sent if a dispute is already open on the booking, so do not rely on the 24h
+notice arriving for every rental.
+
+---
+
 ## Checklist
+
+**Extensions** (§20a)
+
+- [ ] "Request an extension" on the renter's booking screen (date picker + optional message)
+- [ ] Accept/Decline on the owner's — showing `ownerEarningsCents`, not `extraCostCents`
+- [ ] Require a note to decline (the API refuses a bare decline with 400)
+- [ ] Handle the 409 for taken dates
+- [ ] Do not recompute a booking total from `pricing` after an extension
+
+**Inspection reminders** (§20b)
+
+- [ ] Accept `type: "inspection_reminder"` without breaking your switch
+- [ ] Do not treat the 24h close as completion
 
 **Deposits and late returns** (§19)
 

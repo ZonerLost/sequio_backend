@@ -47,6 +47,10 @@ export const FRENCH_SOURCE: Record<string, "client" | "ours"> = {
   deposit_released: "ours",
   deposit_settled: "ours",
   item_not_returned: "ours",
+  inspection_reminder_12h: "ours",
+  inspection_reminder_22h: "ours",
+  inspection_window_closed_owner: "ours",
+  inspection_window_closed_renter: "ours",
   extension_requested: "ours",
   extension_approved: "ours",
   extension_declined: "ours",
@@ -201,6 +205,69 @@ export const NOTIFICATION_MESSAGES = {
    * The renter wants longer. Told to the **owner**, with what they would earn rather than what the
    * renter would pay — those are different numbers and the owner's is the one they are deciding on.
    */
+  /**
+   * Section 9's inspection window, halfway through. To the **owner** — they are the one who
+   * inspects and the only one who can report a problem.
+   */
+  inspection_reminder_12h: {
+    en: {
+      title: "Checked it over yet?",
+      body: `You have about 12 hours left to inspect "{itemTitle}" and report any problem.`,
+    },
+    fr: {
+      title: "Tu l'as inspecté ?",
+      body:
+        "Il te reste environ 12 heures pour inspecter « {itemTitle} » et signaler un " +
+        "problème.",
+    },
+  },
+
+  /** Two hours left. The last useful nudge, so it says what happens when the window shuts. */
+  inspection_reminder_22h: {
+    en: {
+      title: "Last chance to report a problem",
+      body: `About 2 hours left to report a problem with "{itemTitle}". After that it counts as accepted.`,
+    },
+    fr: {
+      title: "Dernière chance de signaler un problème",
+      body:
+        "Il te reste environ 2 heures pour signaler un problème avec « {itemTitle} ». " +
+        "Ensuite, l'objet sera considéré comme accepté.",
+    },
+  },
+
+  /** The window has shut. To the owner: you can no longer report. */
+  inspection_window_closed_owner: {
+    en: {
+      title: "Inspection window closed",
+      body: `The 24 hours to report a problem with "{itemTitle}" have passed.`,
+    },
+    fr: {
+      title: "Période d'inspection terminée",
+      body: "Les 24 heures pour signaler un problème avec « {itemTitle} » sont écoulées.",
+    },
+  },
+
+  /**
+   * The same moment, to the **renter**: nothing was reported.
+   *
+   * It deliberately says nothing about when the deposit is released. That runs on its own clock —
+   * the rental's end plus three days, not this window — and promising a release here would be a
+   * date we have not committed to.
+   */
+  inspection_window_closed_renter: {
+    en: {
+      title: "No problem reported",
+      body: `The owner reported no problem with "{itemTitle}". Thanks for taking care of it.`,
+    },
+    fr: {
+      title: "Aucun problème signalé",
+      body:
+        "Le propriétaire n'a signalé aucun problème avec « {itemTitle} ». Merci d'en avoir " +
+        "pris soin.",
+    },
+  },
+
   extension_requested: {
     en: {
       title: "Extension requested",
