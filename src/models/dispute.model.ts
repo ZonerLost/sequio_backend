@@ -215,9 +215,9 @@ DisputeSchema.index({ status: 1, respondBy: 1 }, { name: "claims_awaiting_respon
  * claim when the item breaks three days later. Those are two events about two different things, and
  * section 4 describes them as separate moments with separate remedies.
  *
- * Partial on `claimStage` existing, so it touches none of the ~30 disputes written before section 4
- * - without that filter, every one of them would collide on a null stage and the index would refuse
- * to build.
+ * Partial on `claimStage` existing, so it touches none of the 3 disputes written before section 4
+ * (verified in production) - without that filter, every one of them would collide on a null stage and
+ * the index would refuse to build.
  */
 DisputeSchema.index(
   { booking: 1, reportedBy: 1, claimStage: 1 },
