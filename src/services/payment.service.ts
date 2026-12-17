@@ -186,23 +186,31 @@ export class PaymentService {
           );
         }
 
+        /**
+         * **An authorized hold is live, not dead.** This branch used to fall through to "replace
+         * it", under a comment saying `requires_capture` was a state we did not use — true when it
+         * was written and false from the day the deferred window shipped.
+         *
+         * The consequence was a second hold on the renter's card: they authorize, the confirm is
+         * refused, the app still shows Pay Now, they tap again, and this created a brand new
+         * intent while the first hold stayed on their card until it expired a week later.
+         */
+        if (existingIntent.status === "requires_capture") {
+          await this.recordAuthorization(existingIntent, bookingId);
+          return this.intentResponse(existingIntent, booking, bookingId);
+        }
+
         // Still payable: hand back the same client secret rather than a second intent.
         if (
           ["requires_payment_method", "requires_confirmation", "requires_action"].includes(
             existingIntent.status
           )
         ) {
-          return {
-            clientSecret: existingIntent.client_secret,
-            paymentIntentId: existingIntent.id,
-            amount: booking.pricing.totalAmount,
-            currency: "CAD",
-            bookingId,
-          };
+          return this.intentResponse(existingIntent, booking, bookingId);
         }
 
-        // Dead (canceled, or requires_capture we do not use): replace it, and remember which one, so
-        // the idempotency key below differs from the attempt that produced it.
+        // Dead (canceled, or a failed attempt): replace it, and remember which one, so the
+        // idempotency key below differs from the attempt that produced it.
         replacing = existingIntent.id;
       } catch (err) {
         if (err instanceof AppError) throw err;
@@ -412,6 +420,27 @@ export class PaymentService {
         );
       }
       verifiedIntent = await getPaymentIntent(data.paymentIntentId);
+
+      /**
+       * **`requires_capture` is a success, not a failure.** The card has been authorized and the
+       * money is held; the capture happens later, 48 hours before the rental, in
+       * `capture-due-payments`.
+       *
+       * Refusing it here made every booking in the middle charge window unpayable in practice: the
+       * renter confirmed in Stripe's sheet, the hold went on their card, and the API answered
+       * *"Stripe payment has not succeeded yet"*. The app shipped a workaround that reads this exact
+       * 400 as success, which should now be removed.
+       */
+      if (verifiedIntent.status === "requires_capture") {
+        if (
+          verifiedIntent.metadata?.bookingId &&
+          verifiedIntent.metadata.bookingId !== data.bookingId
+        ) {
+          throw new AppError("Payment intent does not belong to this booking", HTTP_STATUS.BAD_REQUEST);
+        }
+        return this.recordAuthorization(verifiedIntent, data.bookingId);
+      }
+
       if (verifiedIntent.status !== "succeeded") {
         throw new AppError(
           `Stripe payment has not succeeded yet (status: "${verifiedIntent.status}")`,
@@ -518,6 +547,102 @@ export class PaymentService {
 
     // Return the same populated shape the GET endpoints return
     return (await paymentRepo.findById(payment._id.toString())) ?? payment;
+  }
+
+  /**
+   * The `create-intent` response, built in **one place** so a reused intent and a fresh one cannot
+   * describe themselves differently.
+   *
+   * They did. The fresh path returned `chargeWindow`, `capturesAt` and `authorizationOnly`; the
+   * reuse path returned five fields and none of those three. A renter who closed the payment sheet
+   * and came back got a response that no longer said whether their card was about to be held or
+   * charged — reported by the app team on 2026-12-17 as their #5.
+   *
+   * **The window is read off the intent, not recomputed.** `chargeWindowFor` answers "what would we
+   * decide for this booking *now*", and by the time somebody reopens the sheet the rental may be
+   * inside 48 hours, so recomputing would call a live hold `immediate` and tell the renter they are
+   * about to be charged when in fact a hold already exists. `capture_method === "manual"` is what
+   * Stripe actually holds, and the stored `captureDueAt` is the promise that was made.
+   */
+  private async intentResponse(
+    intent: StripePaymentIntent,
+    booking: { pricing: { totalAmount: number } },
+    bookingId: string
+  ) {
+    const held =
+      (intent as unknown as { capture_method?: string }).capture_method === "manual";
+    const row = await paymentRepo.findByPaymentIntentId(intent.id);
+
+    return {
+      clientSecret: intent.client_secret,
+      paymentIntentId: intent.id,
+      amount: booking.pricing.totalAmount,
+      currency: "CAD",
+      bookingId,
+      /**
+       * `deferred` rather than the original `save_card`/`immediate` wording when reusing: what the
+       * client needs is whether money moves on confirmation, and the intent can only answer that.
+       */
+      chargeWindow: held ? "deferred" : "immediate",
+      capturesAt: row?.captureDueAt ?? null,
+      authorizationOnly: held,
+      /** True once the renter has confirmed and the hold is live, so the app can stop offering Pay Now. */
+      alreadyAuthorized: intent.status === "requires_capture",
+    };
+  }
+
+  /**
+   * Record a successful **authorization** — the card is held, nothing is taken.
+   *
+   * Separate from `handlePaymentIntentSucceeded` because the two are different events with
+   * different consequences: that one means money moved and an owner is owed it, this one means
+   * credit is reserved and the capture job will take it 48 hours before the rental. Collapsing them
+   * would make a held booking payout-eligible.
+   *
+   * Idempotent: a second call with the same intent finds the row already `authorized` and returns
+   * it, so the app retrying after a dropped connection cannot create a second payment.
+   */
+  private async recordAuthorization(intent: StripePaymentIntent, bookingId: string) {
+    const existing = await paymentRepo.findByPaymentIntentId(intent.id);
+    if (existing && ["authorized", "completed"].includes(existing.status)) {
+      return existing;
+    }
+
+    const pending = existing ?? (await paymentRepo.findPendingByBooking(bookingId));
+    if (!pending) {
+      throw new AppError(
+        "No pending payment exists for this booking. Create the payment intent first.",
+        HTTP_STATUS.BAD_REQUEST
+      );
+    }
+
+    const updated = await paymentRepo.updateStatus(pending._id.toString(), "authorized", {
+      stripePaymentIntentId: intent.id,
+      externalReference: intent.id,
+      authorizedAt: new Date(),
+      ...((intent as unknown as { payment_method?: string }).payment_method
+        ? {
+            stripePaymentMethodId: (intent as unknown as { payment_method?: string })
+              .payment_method,
+          }
+        : {}),
+    });
+
+    /**
+     * **`authorized`, not `paid`.** The money has not moved, so an owner must not be paid out
+     * against it and a refund cannot be issued from it — an uncaptured hold is cancelled. But it is
+     * emphatically not `unpaid` either: the app was offering Pay Now on a booking whose card was
+     * already held, and a second tap started a second hold.
+     */
+    await bookingRepo.setPaymentStatus(bookingId, "authorized");
+
+    logger.info("Card authorized; capture deferred", {
+      bookingId,
+      intentId: intent.id,
+      captureDueAt: pending.captureDueAt,
+    });
+
+    return updated;
   }
 
   async handlePaymentIntentSucceeded(intent: StripePaymentIntent): Promise<boolean> {

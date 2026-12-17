@@ -403,6 +403,21 @@ export const PAID_PAYMENT_STATUSES: readonly string[] = [
   "payout_pending",
   "payout_initiated",
   "paid_out",
+  /**
+   * **A partial refund does not un-pay a booking**, and leaving it off this list told the renter
+   * their paid rental "has not been paid for" the moment any money came back.
+   *
+   * Reported by the app team on 2026-12-17: owner approves $25 of a $132.22 rental, the renter asks
+   * for a further refund, and the answer is *"This booking has not been paid for"* — which is not
+   * merely the wrong message, it is a false statement about their own money, on the one screen
+   * where they are already unhappy. The cap logic underneath it was right all along and never got
+   * the chance to say "the most you can ask for is $X".
+   *
+   * **`refunded` is deliberately absent.** A fully refunded booking has had its money returned;
+   * there is nothing left to ask for, and treating it as paid would invite a second refund against
+   * a balance of zero.
+   */
+  "partially_refunded",
 ];
 
 /** Whether the renter's money has been taken. One predicate, so no caller has to cast. */

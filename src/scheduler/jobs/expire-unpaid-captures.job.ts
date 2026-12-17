@@ -65,7 +65,7 @@ const expireUnpaidCaptures = async (): Promise<JobResult> => {
 
   const due = await PaymentModel.find({
     captureGraceUntil: { $lte: now, $gte: new Date(now.getTime() - SWEEP_WINDOW_MS) },
-    status: "pending",
+    status: { $in: ["pending", "authorized"] },
     capturedAt: { $exists: false },
   })
     .select("booking payer payee stripePaymentIntentId captureGraceUntil")
@@ -76,7 +76,7 @@ const expireUnpaidCaptures = async (): Promise<JobResult> => {
 
   counts.stale = await PaymentModel.countDocuments({
     captureGraceUntil: { $lt: new Date(now.getTime() - SWEEP_WINDOW_MS) },
-    status: "pending",
+    status: { $in: ["pending", "authorized"] },
     capturedAt: { $exists: false },
   });
 
@@ -88,7 +88,7 @@ const expireUnpaidCaptures = async (): Promise<JobResult> => {
        * race rather than losing their booking, because `status: "pending"` is still required.
        */
       const claimed = await PaymentModel.findOneAndUpdate(
-        { _id: row._id, status: "pending", capturedAt: { $exists: false } },
+        { _id: row._id, status: { $in: ["pending", "authorized"] }, capturedAt: { $exists: false } },
         {
           $set: {
             status: "failed",

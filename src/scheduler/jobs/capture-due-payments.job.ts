@@ -90,13 +90,19 @@ const captureDuePayments = async (): Promise<JobResult> => {
   /**
    * Due, still pending, and not yet taken.
    *
-   * `status: "pending"` is doing real work here: a payment that has already completed — because the
+   * The status filter is doing real work here: a payment that has already completed — because the
    * renter paid by another route, or a webhook landed first — must not be captured again, and
    * filtering on the state about to change is the rule every job in this directory follows.
+   *
+   * **`authorized` has to be in this list.** It was added on 2026-12-17 so a held card stops
+   * reading as unpaid, and a filter left at `pending` alone would have held the renter's money and
+   * then never taken it — silently, because the job would simply report `due: 0`. Both values mean
+   * exactly "not yet captured", which is the property this filter is actually testing; `completed`
+   * is the one that must stay out.
    */
   const candidates = await PaymentModel.find({
     captureDueAt: { $lte: now, $gte: new Date(now.getTime() - GRACE_MS) },
-    status: "pending",
+    status: { $in: ["pending", "authorized"] },
     capturedAt: { $exists: false },
   })
     .select(
@@ -112,7 +118,7 @@ const captureDuePayments = async (): Promise<JobResult> => {
   // a case for a human, and the authorization is long dead anyway.
   counts.stale = await PaymentModel.countDocuments({
     captureDueAt: { $lt: new Date(now.getTime() - GRACE_MS) },
-    status: "pending",
+    status: { $in: ["pending", "authorized"] },
     capturedAt: { $exists: false },
   });
 
@@ -170,7 +176,7 @@ const captureDuePayments = async (): Promise<JobResult> => {
     const claimed = await PaymentModel.findOneAndUpdate(
       {
         _id: row._id,
-        status: "pending",
+        status: { $in: ["pending", "authorized"] },
         capturedAt: { $exists: false },
         $or: [{ captureInitiatedAt: null }, { captureInitiatedAt: { $exists: false } }],
       },

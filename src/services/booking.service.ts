@@ -22,7 +22,11 @@ import { HTTP_STATUS } from "../config/constants";
 import { IBooking } from "../models/booking.model";
 import { buildPagination } from "../helpers/pagination.helper";
 import { ATUSSA_FEE_EXPLAINER, calculatePriceBreakdown } from "../helpers/pricing.helper";
-import { cancellationConditions } from "../helpers/cancellation.helper";
+import {
+  cancellationConditions,
+  isPaidStatus,
+  rentalStartsAt,
+} from "../helpers/cancellation.helper";
 import {
   AGE_REFUSAL_MESSAGE,
   UNDERAGE_REFUSAL_MESSAGE,
@@ -117,6 +121,15 @@ function validateDiscountCode(code?: string): number {
   const codes: Record<string, number> = { WELCOME10: 10, ZIP5: 5 };
   return codes[code.toUpperCase()] || 0;
 }
+
+/**
+ * How long before a rental starts a handover may be recorded. **One day.**
+ *
+ * Generous on purpose: an owner handing the item over the evening before is recording something
+ * real. The guard exists to refuse the nonsense case --- a handover eleven days early, which the app
+ * team reproduced --- not to police punctuality.
+ */
+const HANDOVER_EARLY_GRACE_MS = 24 * 60 * 60 * 1000;
 
 export class BookingService {
   async createBooking(
@@ -518,8 +531,58 @@ export class BookingService {
     if (getId(booking.owner) !== ownerId) {
       throw new AppError("Access denied", HTTP_STATUS.FORBIDDEN);
     }
-    if (!["active", "accepted"].includes(booking.status)) {
-      throw new AppError("Booking is not active", HTTP_STATUS.BAD_REQUEST);
+    /**
+     * **`accepted` is deliberately not on this list any more**, and that removal is the fix for a
+     * live data-corruption bug reported by the app team on 2026-12-17.
+     *
+     * `accepted` was accepted here, so a single call completed a booking that was **unpaid** and
+     * whose rental **had not started** — four days early, in their reproduction. Completion is not
+     * a status change; it is the trigger for everything that treats a rental as having happened:
+     *
+     * - the renter is told "your rental is complete, leave a review";
+     * - the eco ledger credits the CO2 of a rental nobody took (40 kg, in their test);
+     * - the listing's rental count goes up;
+     * - and the booking becomes payout-eligible, so an owner can be paid for nothing.
+     *
+     * The lifecycle then wedges: `handover` and `return` both refuse a completed booking, so the
+     * rental that never happened can never be recorded as happening either.
+     */
+    if (!["active", "awaiting_return", "returned_awaiting_inspection"].includes(booking.status)) {
+      throw new AppError(
+        `A ${booking.status} booking cannot be completed. A rental is completed after it has ` +
+          "started — confirm the handover first.",
+        HTTP_STATUS.BAD_REQUEST
+      );
+    }
+
+    /**
+     * **The item must actually have changed hands.** The status check above mostly implies this —
+     * only `confirmHandover` writes `active` — but "mostly" is how the original bug got in, and a
+     * future status added to that list would quietly reopen it. `handover.at` is the fact itself.
+     */
+    if (!booking.handover?.at) {
+      throw new AppError(
+        "No handover is recorded for this rental, so it cannot be completed. Confirm the handover " +
+          "first.",
+        HTTP_STATUS.BAD_REQUEST
+      );
+    }
+
+    /**
+     * **And it must have been paid for**, because completion makes it payout-eligible and fires the
+     * renter's review prompt. `isPaidStatus` covers the payout states and `partially_refunded`, so
+     * a refunded-but-real rental still completes.
+     *
+     * Unlike `confirmHandover` — which only *warns* on an unpaid booking, because refusing to
+     * record what physically happened would strand the renter — this one refuses. Nothing is
+     * stranded by not completing: the rental is already recorded as active, and the booking
+     * completes the moment the payment lands.
+     */
+    if (!isPaidStatus(booking.paymentStatus)) {
+      throw new AppError(
+        `This booking has not been paid for (${booking.paymentStatus}), so it cannot be completed.`,
+        HTTP_STATUS.BAD_REQUEST
+      );
     }
 
     const updated = await bookingRepo.updateStatus(bookingId, "completed", { completedAt: new Date() } as any);
@@ -562,10 +625,35 @@ export class BookingService {
         HTTP_STATUS.BAD_REQUEST
       );
     }
+
+    /**
+     * **Not before the rental is nearly due.** The app team handed over a booking that started in
+     * **eleven days** and it was accepted, which turned `active` into a state that says nothing
+     * about whether the renter has the item.
+     *
+     * The window is generous on purpose — a day — because an owner handing the drill over the
+     * evening before is recording something real, and this guard exists to refuse nonsense rather
+     * than to police punctuality. Backdating is unaffected: `at` is still accepted up to seven days
+     * in the past, since the confirmation usually happens after the event.
+     *
+     * Read through `rentalStartsAt` and never off `startDate` (DO-NOT #16): 18 of 22 bookings store
+     * it at 00:00 UTC, which in Montreal is 19:00 the previous evening, so the raw value would make
+     * this guard five hours wrong and, near midnight, a day wrong.
+     */
+    const item = await itemRepo.findById(getId(booking.item));
+    const startsAt = rentalStartsAt(booking as never, (item?.location as never) ?? null).at;
+    if (Date.now() < startsAt.getTime() - HANDOVER_EARLY_GRACE_MS) {
+      throw new AppError(
+        "This rental has not started yet, so a handover cannot be recorded for it. You can confirm " +
+          "the handover from the day before it begins.",
+        HTTP_STATUS.BAD_REQUEST
+      );
+    }
+
     // Not a hard refusal: an owner who hands the item over before the money lands has taken a
     // commercial risk, but refusing to record what physically happened would leave the booking
     // permanently stuck and the renter holding the item with no record of it.
-    if (booking.paymentStatus !== "paid") {
+    if (!isPaidStatus(booking.paymentStatus)) {
       logger.warn("Handover confirmed on a booking that is not paid", {
         bookingId,
         paymentStatus: booking.paymentStatus,
@@ -605,6 +693,23 @@ export class BookingService {
     if (!["active", "awaiting_return"].includes(booking.status)) {
       throw new AppError(
         `A ${booking.status} booking cannot be returned`,
+        HTTP_STATUS.BAD_REQUEST
+      );
+    }
+
+    /**
+     * **An item cannot come back if it never went out.** The status check above implies this today,
+     * because only `confirmHandover` writes `active` and `advance-booking-states` only moves
+     * `active` → `awaiting_return` — but that is an implication across three files, and the
+     * `complete` bug beside this one is exactly what happens when a guard rests on one.
+     *
+     * Stating the fact directly also makes the error useful: "confirm the handover first" is
+     * actionable, where "an accepted booking cannot be returned" leaves the owner guessing.
+     */
+    if (!booking.handover?.at) {
+      throw new AppError(
+        "No handover is recorded for this rental, so there is nothing to return. Confirm the " +
+          "handover first.",
         HTTP_STATUS.BAD_REQUEST
       );
     }

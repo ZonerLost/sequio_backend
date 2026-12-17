@@ -66,6 +66,21 @@ export const LIVE_BOOKING_STATUSES: BookingStatus[] = [
  */
 export const PAYMENT_LIFECYCLE_STATUSES = [
   "unpaid",
+  /**
+   * **The renter's card is held and nothing has been taken yet** — section 0's middle window, where
+   * a booking 48 hours to 7 days out is authorized at booking time and captured 48 hours before the
+   * rental.
+   *
+   * Added 2026-12-17 after the app team reported that a successful hold was indistinguishable from
+   * an unpaid booking. It was worse than cosmetic: `POST /payments` refused to record the
+   * authorization at all, so the booking sat `unpaid` with a live hold against it, the app kept
+   * offering Pay Now, and a second tap started a **second hold on the same card** because
+   * `create-intent` treated a `requires_capture` intent as dead and replaced it.
+   *
+   * It is deliberately **not** `paid`. No money has moved; an owner must not be paid out against it
+   * and a refund cannot be issued from it — an uncaptured authorization is cancelled, not refunded.
+   */
+  "authorized",
   "paid",
   "failed",
   "payout_pending",

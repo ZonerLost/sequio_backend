@@ -1,6 +1,14 @@
 import mongoose, { Schema, Document } from "mongoose";
 
-export type PaymentStatus = "pending" | "completed" | "failed" | "refunded";
+/**
+ * `authorized` means the card is held and nothing has been taken --- section 0's middle window.
+ *
+ * It sits between `pending` and `completed` and both of those still mean what they did: `pending`
+ * is an intent nobody has confirmed, `completed` is money that moved. The unique partial index is
+ * on `completed` alone, so an authorized row does not reserve the slot and the capture that follows
+ * still claims it.
+ */
+export type PaymentStatus = "pending" | "authorized" | "completed" | "failed" | "refunded";
 
 /**
  * How the renter's card was charged, which decides when and how the owner gets paid.
@@ -213,7 +221,7 @@ const PaymentSchema = new Schema<IPayment>(
     },
     status: {
       type: String,
-      enum: ["pending", "completed", "failed", "refunded"],
+      enum: ["pending", "authorized", "completed", "failed", "refunded"],
       default: "pending",
     },
     externalReference: { type: String },
