@@ -12,3 +12,15 @@ docs-analysis/
 # Operational scripts (deploy, Stripe Connect probes). Untracked for now because deploy-backend.sh
 # carries the AWS account id and the App Runner ARN — delete this line to put them in the repo.
 scripts/
+
+# ── Service-account credentials — never commit one ──────────────────────────────────────────────
+# A Firebase admin JSON carries a private key that signs as the whole project. It is a secret on the
+# level of a database password, and a key pushed to GitHub is compromised the moment it lands, not
+# when somebody finds it. These rules exist so that copying one into the repo cannot commit it by
+# accident; the key itself belongs in the environment, never in a file here.
+*firebase-adminsdk*.json
+*-adminsdk-*.json
+service-account*.json
+serviceAccount*.json
+gcp-credentials*.json
+firebase-service-account*.json

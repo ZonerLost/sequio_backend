@@ -72,9 +72,35 @@ export class LegalService {
   }
 
   /** The current version of every document, for a settings screen or a footer. */
-  async currentAll() {
+  /**
+   * The list of published documents — **titles, not bodies, and one language.**
+   *
+   * It used to return each raw document, which meant `GET /legal` shipped the full text of all five
+   * in **both** languages: about 100 KB of legal prose to render a screen that shows five rows. It
+   * also left `title` and `content` as `{ fr, en }` while `GET /legal/:slug` resolves them to
+   * strings, so a client had to handle two shapes for one concept and pick a language differently in
+   * each place.
+   *
+   * Changed on 2026-12-18, the day the documents were first published and therefore the last moment
+   * it could be changed cheaply: nothing consumed it yet. `content` is dropped entirely — a list does
+   * not need it, and anything that wants the text reads the document.
+   *
+   * Language resolves exactly as `read()` does, French first (section 6.5), so the two endpoints
+   * cannot disagree about which translation a member is being shown.
+   */
+  async currentAll(language?: string) {
     const docs = await Promise.all(LEGAL_DOCUMENT_SLUGS.map((slug) => this.current(slug)));
-    return docs.filter(Boolean);
+    const lang: Language = language ? resolveLanguage(language) : "fr";
+
+    return docs.filter(Boolean).map((doc) => ({
+      slug: doc!.slug,
+      version: doc!.version,
+      title: lang === "en" ? doc!.title.en ?? doc!.title.fr : doc!.title.fr,
+      /** Which translation the title above actually is — never assume it is the one asked for. */
+      language: lang === "en" && doc!.title.en ? "en" : "fr",
+      /** So a client can show "updated 10 December" without fetching five documents. */
+      publishedAt: doc!.publishedAt,
+    }));
   }
 
   /**

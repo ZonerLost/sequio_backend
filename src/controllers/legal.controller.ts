@@ -6,9 +6,13 @@ import { LegalDocumentSlug } from "../models/legal-document.model";
 
 export class LegalController {
   /** The current version of every document — a footer or a settings screen. */
-  async list(_req: Request, res: Response, next: NextFunction) {
+  async list(req: Request, res: Response, next: NextFunction) {
     try {
-      const docs = await legalService.currentAll();
+      // Read exactly as `read()` does, so the list and the document cannot disagree about which
+      // translation a member is being shown.
+      const docs = await legalService.currentAll(
+        (req.query.lang as string) ?? (req.headers["accept-language"] as string)
+      );
       sendSuccess(res, "Legal documents retrieved", docs);
     } catch (err) { next(err); }
   }
