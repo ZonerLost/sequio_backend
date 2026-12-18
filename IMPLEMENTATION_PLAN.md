@@ -66,7 +66,7 @@ Set `PRICING_MODEL=2026-11` and `PRICING_TAX_BASE=renter_total`. Their §1.1 exa
 our output to the cent ($132.22 / $85.00 / $30.00 / $17.22, invariant holding), so this is a switch
 and a regression run, not a build. **Every day it waits costs about $11 per rental-day.**
 
-One thing their table leaves open: it says the owner gets "85 $ only" when not registered for
+Answered 2026-12-18 ("YES"): the renter pays the same either way. Their table said the owner gets "85 $ only" when not registered for
 taxes. It does not say whether the renter still pays $132.22 in that case and Atussa remits the
 whole $17.22, or whether the renter pays less. Our implementation assumes the former. Confirm.
 
@@ -93,7 +93,7 @@ an unset variable falls back", which holds whatever the deployment says. One of 
 the first time a renter actually paid; it now asserts that every payment *records* which model it was
 charged under, which is the thing the payout job depends on.
 
-**Still open on A2, and not an edge case.** The client's table says the owner gets "85 $ only" when
+**Closed 2026-12-18.** The client answered "YES" — the renter pays $132.22 either way, which is what was already built. Their table said the owner gets "85 $ only" when
 not registered for GST/QST and does not say whether the renter pays less. This implementation has
 the renter pay $132.22 either way. **0 of 12 owners have any tax registration recorded**, so that is
 the only path that runs. Asked 2026-12-09.
