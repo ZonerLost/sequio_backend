@@ -28,6 +28,18 @@ export const ENV = {
    * token belonging to somebody else's users. Unset means Apple sign-in refuses every token.
    */
   APPLE_BUNDLE_ID: process.env.APPLE_BUNDLE_ID || "",
+  /**
+   * The Firebase service-account JSON, **whole, in one variable**.
+   *
+   * Not three separate fields: the private key is a PEM block full of newlines, and an env var
+   * carrying it directly is mangled by every shell, dashboard and deploy tool in the chain --- the
+   * classic symptom being `PEM routines:get_name:no start line`. Inside a JSON string those newlines
+   * are already escaped, so the file's own format is the safe transport: paste it verbatim. Base64
+   * is accepted too, for dashboards that refuse braces and quotes.
+   *
+   * Unset means push notifications are a quiet no-op, which is what it has been since launch.
+   */
+  FIREBASE_SERVICE_ACCOUNT_JSON: process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "",
   FACEBOOK_APP_ID: process.env.FACEBOOK_APP_ID || "",
   FACEBOOK_APP_SECRET: process.env.FACEBOOK_APP_SECRET || "",
   OTP_EXPIRES_IN_MINUTES: parseInt(process.env.OTP_EXPIRES_IN_MINUTES || "10", 10),

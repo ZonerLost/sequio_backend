@@ -7,6 +7,7 @@ import { HTTP_STATUS } from "../config/constants";
 import { emitConversationUpdate } from "../socket";
 import { PlatformSettingsModel } from "../models/platform-settings.model";
 import { logger } from "../config/logger";
+import { sendPush, fcmConfigured } from "../helpers/fcm.helper";
 import { DEFAULT_LANGUAGE, formatMoney, plural, resolveLanguage, type Language, formatDateTime } from "../i18n";
 import {
   renderNotification,
@@ -169,17 +170,30 @@ export class NotificationService {
       notification,
     });
 
-    // TODO: Send FCM push notification
-    // FCM integration pending — store token is ready via /users/fcm-token
-    // Will be implemented when FCM credentials are provided by client.
-    // It is sent the *rendered* text, not the English: the operating system draws a push itself,
-    // so this is the one place where translating client-side is not an option.
+    // Sent the *rendered* text, not the English: the operating system draws a push itself, so this
+    // is the one place where translating client-side is not an option.
+    // Deliberately not awaited (DO-NOT #8) — a push is fire-and-forget and the stored row is the
+    // record. `sendFCMPush` swallows everything anyway, so the `.catch` is belt and braces.
     this.sendFCMPush(data.userId, rendered.title, rendered.body, payload.data, recipient.fcmToken).catch(
       () => {}
     );
   }
 
-  // Placeholder — implement when FCM server key is available
+  /**
+   * Deliver a push, and **forget a device token that will never work again.**
+   *
+   * Implemented 2026-12-18, when the client supplied the Firebase service account. It was a `// TODO`
+   * naming `firebase-admin` from launch until then — but that library cannot ship here (a
+   * `package.json` change needs a real image build, not the crane append this repo deploys with), so
+   * `fcm.helper.ts` does the same two HTTPS calls with Node's own `crypto`.
+   *
+   * **The dead-token branch is the operationally important half.** An uninstalled app leaves a token
+   * FCM answers `UNREGISTERED` for, forever. Without clearing it, every notification to that member
+   * makes a doomed HTTPS call for the life of the account and fills the log with failures that are
+   * not failures. `$unset` rather than `null`, because absent is how every account that never
+   * registered a device already reads (DO-NOT #13) and a `null` would be a third state meaning the
+   * same thing.
+   */
   private async sendFCMPush(
     userId: string,
     title: string,
@@ -196,8 +210,14 @@ export class NotificationService {
             fcmToken?: string | null;
           } | null)?.fcmToken ?? null;
     if (!token) return;
-    // TODO: implement FCM push using firebase-admin
-    // firebase.messaging().send({ token: user.fcmToken, notification: { title, body }, data })
+    if (!fcmConfigured()) return;
+
+    const result = await sendPush(token, title, body, data);
+
+    if (result.tokenIsDead) {
+      await UserModel.updateOne({ _id: userId }, { $unset: { fcmToken: "" } }).catch(() => {});
+      logger.info("Cleared a dead FCM token", { userId, reason: result.error });
+    }
   }
 
   async getMyNotifications(userId: string, page = 1, limit = 20) {
