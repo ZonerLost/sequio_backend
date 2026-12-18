@@ -157,6 +157,42 @@ const assertListingTextIsClean = (fields: {
   });
 };
 
+/**
+ * Opening hours for a listing whose owner never visited the availability screens.
+ *
+ * The 28 listings that predate this are untouched: a default is for a value nobody ever supplied,
+ * and rewriting an existing owner's schedule would be a guess about their business (DO-NOT #13).
+ */
+const OPEN_FROM = "09:00 AM";
+const OPEN_TO = "06:00 PM";
+/**
+ * Written out rather than built with `Object.fromEntries`, which widens the keys to `string` and
+ * no longer satisfies `IWeeklySchedule`'s seven named days. The explicit form is also the one a
+ * reader can check against the screen the owner would have filled in.
+ */
+const openAllWeek = (): IWeeklySchedule => {
+  const open = { enabled: true, allDay: false, startTime: OPEN_FROM, endTime: OPEN_TO };
+  return {
+    scheduleType: "recurring",
+    recurringDays: {
+      monday: { ...open },
+      tuesday: { ...open },
+      wednesday: { ...open },
+      thursday: { ...open },
+      friday: { ...open },
+      saturday: { ...open },
+      sunday: { ...open },
+    },
+    specificDates: [],
+  };
+};
+
+/** Fills in only what the client left out, so an explicit schedule always wins. */
+const defaultSchedules = (fields: Record<string, unknown>) => ({
+  ...(fields.pickupSchedule ? {} : { pickupSchedule: openAllWeek() }),
+  ...(fields.deliverySchedule ? {} : { deliverySchedule: openAllWeek() }),
+});
+
 export class ItemService {
   /**
    * Creates a listing, after deciding where it belongs and whether it may exist at all.
@@ -249,6 +285,23 @@ export class ItemService {
 
     const created = await itemRepo.create({
       ...fields,
+      /**
+       * **A new listing gets bookable hours, because the schema's defaults add up to none.**
+       *
+       * `daySlotSchema.enabled` defaults to `false`, so an owner who publishes without walking
+       * through the availability screens records seven closed days --- which reads as "this owner
+       * is never available" rather than "the owner was never asked". The app team hit this on
+       * 2026-12-17 and had to enable all seven days by hand before a booking would go through.
+       *
+       * 09:00--18:00 every day is the obvious opening hours and matches `DEFAULT_HANDOVER_HOUR`,
+       * which is what `rentalStartsAt` already assumes for a booking with no pickup time. An owner
+       * who wants different hours changes them; one who never looks is bookable, which is the
+       * outcome they wanted when they listed the item.
+       *
+       * Only on create, and only when the client sent nothing. A schema default would apply to
+       * every write and materialise the whole weekly object on documents that never had one.
+       */
+      ...defaultSchedules(fields),
       taxonomy: placement.taxonomy as IItem["taxonomy"],
       ...(resolved && fields.location
         ? { location: { ...fields.location, ...coordinateFields(resolved.point, resolved) } }

@@ -1,6 +1,10 @@
 import { PaymentRepository } from "../repository/payment.repository";
 import { ItemRepository } from "../repository/item.repository";
-import { chargeWindowFor, isDeferredCharge } from "../helpers/charge-window.helper";
+import {
+  chargeWindowFor,
+  isDeferredCharge,
+  SAVE_CARD_FALLBACK_REASON,
+} from "../helpers/charge-window.helper";
 import { depositFor } from "../helpers/deposit.helper";
 import { BookingRepository } from "../repository/booking.repository";
 import { UserRepository } from "../repository/user.repository";
@@ -370,6 +374,23 @@ export class PaymentService {
       capturesAt: deferred ? charge.captureAt : null,
       /** True when the card is only held now. False means the money is taken on confirmation. */
       authorizationOnly: deferred,
+      /**
+       * **Whether the money moves on confirmation, whatever `chargeWindow` says.**
+       *
+       * `save_card` means "save the card now, charge 48 hours before the rental" and today it does
+       * not do that — saving a card is a `SetupIntent`, which needs an app screen that does not
+       * exist, so the booking is charged at booking time instead. `charge-window.helper.ts` has
+       * always computed `fellBackToImmediate` to record that, and this response never returned it.
+       *
+       * The result was the app team reading `chargeWindow: "save_card"` with
+       * `authorizationOnly: false`, confirming, watching CA$132.22 leave immediately, and
+       * reasonably filing it as a bug (their #6). The behaviour is intended; the silence was not.
+       * A client should show "you will be charged now" whenever this is true, regardless of the
+       * window's name.
+       */
+      fellBackToImmediate: charge.fellBackToImmediate,
+      /** Why, in one sentence, so the app does not have to encode the reason. */
+      fallbackReason: charge.fellBackToImmediate ? SAVE_CARD_FALLBACK_REASON : null,
     };
   }
 
@@ -401,7 +422,35 @@ export class PaymentService {
 
     const existing = await paymentRepo.findCompletedByBooking(data.bookingId);
     if (existing) {
-      throw new AppError("Payment already recorded for this booking", HTTP_STATUS.CONFLICT);
+      /**
+       * **The same intent twice is the normal case, not an error.**
+       *
+       * Our webhook usually lands before the app's confirming call: Stripe fires
+       * `payment_intent.succeeded`, `handlePaymentIntentSucceeded` marks the booking paid, and the
+       * app's `POST /payments` then arrived to a flat 409 — so the client had to special-case it and
+       * show "already paid" instead of a success screen, on what is the *majority* path with a
+       * webhook this fast. Reported by the app team on 2026-12-17 as their #4.
+       *
+       * So: the same `paymentIntentId` returns the payment that exists. A **different** intent
+       * against a booking that is already paid is still a 409, and that distinction is the whole
+       * point — one is a retry, the other is a second charge.
+       */
+      if (
+        data.paymentIntentId &&
+        existing.stripePaymentIntentId === data.paymentIntentId
+      ) {
+        logger.info("POST /payments replayed for an already-recorded intent; returning it", {
+          bookingId: data.bookingId,
+          intentId: data.paymentIntentId,
+        });
+        return existing;
+      }
+      throw new AppError(
+        data.paymentIntentId
+          ? "This booking has already been paid for with a different payment."
+          : "Payment already recorded for this booking",
+        HTTP_STATUS.CONFLICT
+      );
     }
 
     let method = data.method;

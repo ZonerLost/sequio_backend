@@ -52,10 +52,29 @@ export class DisputeRepository {
     return { disputes, total };
   }
 
+  /**
+   * One dispute per booking per reporter — **excluding ones the reporter cancelled themselves.**
+   *
+   * It counted every row regardless of status, so a reporter who opened a dispute and then
+   * cancelled it was barred from ever raising another on that booking. Reported by the app team on
+   * 2026-12-17: open → cancel → open again answered 409 "You have already raised a dispute for this
+   * booking", which is true and useless, because the dispute they are being pointed at is one they
+   * withdrew.
+   *
+   * **Only a self-cancellation is forgiven.** A dispute an administrator resolved — for the renter,
+   * for the owner, or mutually — still bars a second one: that is a decision, and re-litigating it
+   * through a new dispute is what the admin review exists to prevent. Cancelling is the one closure
+   * the reporter chose, so it is the one that should not count against them.
+   *
+   * `cancelDispute` writes `closed` (there is no `cancelled` status) and is only permitted to the
+   * reporter on an `open` dispute, so `resolvedBy` is what tells the two apart: an administrator
+   * closing a case sets it, a reporter withdrawing one does not.
+   */
   async existsByBookingAndUser(bookingId: string, userId: string): Promise<boolean> {
     const count = await DisputeModel.countDocuments({
       booking: bookingId,
       reportedBy: userId,
+      $nor: [{ status: "closed", resolvedBy: { $exists: false } }],
     });
     return count > 0;
   }
