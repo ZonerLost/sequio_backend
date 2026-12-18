@@ -1068,3 +1068,36 @@
  *       404:
  *         description: No pending request of yours.
  */
+
+/**
+ * @swagger
+ * components:
+ *   schemas:
+ *     BookingDayCounting:
+ *       type: object
+ *       description: >
+ *         **How `totalDays` is counted — end-exclusive.**
+ *
+ *
+ *         `totalDays = ceil((endDate - startDate) / 1 day)`, so **11 January to 12 January is 1
+ *         day**, not 2. The app computed `end - start + 1` and disagreed with what was charged on
+ *         every booking; it now reads the server's number, which is the right fix.
+ *
+ *
+ *         **A same-day booking is refused, not billed as zero.** `endDate` must be strictly greater
+ *         than `startDate` (`"endDate must be after startDate"`, 400), so `totalDays` can never come
+ *         out at 0 and no rental is ever priced at nothing. If a same-day rental is wanted later it
+ *         needs a deliberate decision about what a day means, not a relaxed validator.
+ *
+ *
+ *         Both dates are stored as **calendar dates at 00:00 UTC**, not instants — which is why
+ *         every deadline in the API is measured from `handover.at` and `returned.at` instead, and
+ *         why the server derives the time of day from the listing's own pickup clock and time zone.
+ *         Do not compute a rental boundary from `startDate` or `endDate` on the client.
+ *       properties:
+ *         totalDays:
+ *           type: integer
+ *           minimum: 1
+ *           example: 1
+ *           description: 2027-01-11 to 2027-01-12 → 1.
+ */

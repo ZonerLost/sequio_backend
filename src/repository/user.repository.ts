@@ -30,6 +30,11 @@ export class UserRepository {
     return UserModel.findOne({ googleId }).exec();
   }
 
+  /** The lookup an Apple sign-in leads with; an email match is only a fallback (private relay). */
+  async findByAppleId(appleId: string): Promise<IUser | null> {
+    return UserModel.findOne({ appleId }).exec();
+  }
+
   async findByFacebookId(facebookId: string): Promise<IUser | null> {
     return UserModel.findOne({ facebookId }).exec();
   }

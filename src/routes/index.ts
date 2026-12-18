@@ -19,7 +19,7 @@ const router = Router();
 router.get("/health", (_, res) => {
   res.json({
     success: true,
-    message: "Zonerlost API is running",
+    message: "Atussa API is running",
     timestamp: new Date().toISOString(),
     version: "1.0.0",
   });

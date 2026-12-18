@@ -315,3 +315,64 @@
  */
 
 export {};
+
+/**
+ * @swagger
+ * /auth/apple:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Sign in with Apple
+ *     description: >
+ *       Returns the same payload as `POST /auth/google` — access token, refresh token and the
+ *       sanitised user — so one screen can drive both.
+ *
+ *
+ *       **`firstName` and `lastName` are optional because Apple sends them only once.** They arrive
+ *       on the *first* authorization for the app and never again, and not inside the identity token
+ *       at all. A returning user's request carries no name, so requiring them would make every
+ *       sign-in after the first a 400. An existing account is never overwritten with a missing name.
+ *
+ *
+ *       **The email may be a private relay** (`…@privaterelay.appleid.com`). It is real and
+ *       deliverable and is stored like any other address — but it means an email match cannot
+ *       recognise a returning user, because somebody who hid their address once and not another
+ *       time looks like two people. The lookup leads with Apple's `sub`, which is stable.
+ *
+ *
+ *       The token is verified against Apple's published keys with no third-party library: the
+ *       signature, `iss`, the audience against our bundle id, and `exp`. **Every failure answers the
+ *       same 401** — "wrong audience" and "bad signature" are both just "this token is not usable",
+ *       and the reason is logged rather than returned.
+ *
+ *
+ *       `authorizationCode` is accepted and not yet used. It is what a server exchanges for a
+ *       refresh token to detect a revoked Apple account later; taking it now means the app does not
+ *       have to change again when that ships.
+ *
+ *
+ *       **Requires `APPLE_BUNDLE_ID` to be set.** There is deliberately no default: a guessed
+ *       audience would accept a token Apple signed for a *different* app, whose users could then
+ *       sign in here. Unset refuses every token.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [identityToken]
+ *             properties:
+ *               identityToken: { type: string }
+ *               authorizationCode: { type: string }
+ *               firstName: { type: string, description: Only on the first authorization. }
+ *               lastName: { type: string, description: Only on the first authorization. }
+ *               language: { type: string, enum: [en, fr] }
+ *     responses:
+ *       200:
+ *         description: Signed in. Same shape as `/auth/google`.
+ *       400:
+ *         description: Apple sent no email for an account we have never seen.
+ *       401:
+ *         description: The token did not verify, for any reason.
+ *       403:
+ *         description: The account is suspended.
+ */

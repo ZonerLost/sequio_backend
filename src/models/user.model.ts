@@ -88,8 +88,9 @@ const UserSchema = new Schema<IUser>(
       geoPrecision: { type: String },
     },
     language: { type: String, default: "en" },
-    authProvider: { type: String, enum: ["email", "google", "facebook"], default: "email" },
+    authProvider: { type: String, enum: ["email", "google", "facebook", "apple"], default: "email" },
     googleId: { type: String },
+    appleId: { type: String },
     facebookId: { type: String },
     isEmailVerified: { type: Boolean, default: false },
     isPhoneVerified: { type: Boolean, default: false },
@@ -222,6 +223,8 @@ UserSchema.methods.comparePassword = async function (
 
 
 UserSchema.index({ googleId: 1 });
+// The lookup every Apple sign-in starts with, and the only reliable one — see `appleId` in types.
+UserSchema.index({ appleId: 1 }, { sparse: true });
 UserSchema.index({ facebookId: 1 });
 
 export const UserModel = mongoose.model<IUser>("User", UserSchema);

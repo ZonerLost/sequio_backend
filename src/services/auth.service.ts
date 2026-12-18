@@ -19,6 +19,7 @@ import { logger } from "../config/logger";
 import { ENV } from "../config/env";
 import bcrypt from "bcryptjs";
 import { OAuth2Client } from "google-auth-library";
+import { verifyAppleIdentityToken } from "../helpers/apple-auth.helper";
 import { sendOtpSMS } from "../helpers/sms.helper";
 import { IUser } from "../types";
 
@@ -191,6 +192,89 @@ export class AuthService {
         "Your account has been suspended",
         HTTP_STATUS.FORBIDDEN
       );
+
+    await userRepo.updateById(user._id.toString(), { lastLoginAt: new Date() });
+    const tokens = await this.generateAndSaveTokens(user);
+    return { ...tokens, user: this.sanitizeUser(user) };
+  }
+
+  /**
+   * **Sign in with Apple.** Mandatory for the App Store once an app offers any other third-party
+   * sign-in, and this one offers Google — so the button is not optional, it is a review condition.
+   *
+   * Deliberately the same shape as `googleLogin`: same lookup order, same ban check, same tokens,
+   * same `sanitizeUser`. A second sign-in path that returned a slightly different payload is how a
+   * client ends up with two code paths for one screen.
+   *
+   * ## Two things Apple does that Google does not
+   *
+   * **The name arrives once, and only once.** Apple sends `firstName`/`lastName` on the *first*
+   * authorization for an app and never again — not in the identity token at all, but alongside it,
+   * which is why they are separate optional arguments rather than read from the token. A returning
+   * user's request carries no name, so an existing account must not be overwritten with "User".
+   *
+   * **The email may be a private relay.** `…@privaterelay.appleid.com` is a real, deliverable
+   * address that forwards, so it is stored and used like any other — but it means **matching on
+   * email cannot recognise a returning user**, because somebody who hid their address once and not
+   * another time looks like two people. `appleId` is the stable key and the lookup leads with it.
+   */
+  async appleLogin(
+    identityToken: string,
+    language: string = "en",
+    firstName?: string,
+    lastName?: string
+  ) {
+    let identity;
+    try {
+      identity = await verifyAppleIdentityToken(identityToken);
+    } catch (err) {
+      /**
+       * One message for every failure. "Wrong audience" and "bad signature" are both just "this
+       * token is not usable" to an app, and the detail belongs in the log rather than in a response
+       * an attacker can read back.
+       */
+      logger.warn("Apple identity token rejected", { reason: String(err) });
+      throw new AppError("Invalid Apple token", HTTP_STATUS.UNAUTHORIZED);
+    }
+
+    let user = await userRepo.findByAppleId(identity.appleId);
+    // Only fall back to email when Apple gave a real one — a relay address is not an identity.
+    if (!user && identity.email) user = await userRepo.findByEmail(identity.email);
+
+    if (!user) {
+      if (!identity.email) {
+        /**
+         * Apple omits the email when the user has previously signed in and revoked nothing, which
+         * should not happen for an account we have never seen. Refusing beats inventing a
+         * placeholder address that later collides with a real one.
+         */
+        throw new AppError(
+          "Apple did not provide an email address for this account. Sign in again from the Apple " +
+            "ID settings, or use another method.",
+          HTTP_STATUS.BAD_REQUEST
+        );
+      }
+      user = await userRepo.create({
+        email: identity.email,
+        firstName: firstName || "User",
+        lastName: lastName || "",
+        appleId: identity.appleId,
+        authProvider: "apple",
+        // Apple has already verified it, including a relay address, which it controls.
+        isEmailVerified: true,
+        language: language as "en" | "fr",
+      });
+    } else if (!user.appleId) {
+      // An existing account signing in with Apple for the first time — link, never overwrite.
+      await userRepo.updateById(user._id.toString(), {
+        appleId: identity.appleId,
+        isEmailVerified: true,
+      });
+    }
+
+    if (user.isBanned) {
+      throw new AppError("Your account has been suspended", HTTP_STATUS.FORBIDDEN);
+    }
 
     await userRepo.updateById(user._id.toString(), { lastLoginAt: new Date() });
     const tokens = await this.generateAndSaveTokens(user);

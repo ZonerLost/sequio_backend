@@ -37,9 +37,17 @@ export interface IUser extends Document {
     geoPrecision?: string;
   };
   language: string;
-  authProvider: "email" | "google" | "facebook";
+  authProvider: "email" | "google" | "facebook" | "apple";
   googleId?: string;
   facebookId?: string;
+  /**
+   * Apple's stable per-user identifier (`sub` on the identity token).
+   *
+   * **This is the only durable key for an Apple account.** Apple lets a user hide their address
+   * behind `@privaterelay.appleid.com`, so matching on email cannot recognise somebody who hid it
+   * once and not another time — they would look like two people.
+   */
+  appleId?: string;
   isEmailVerified: boolean;
   isPhoneVerified: boolean;
   isIdentityVerified: boolean;

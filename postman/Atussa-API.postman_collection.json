@@ -2226,6 +2226,42 @@
             },
             "description": "Cancels the previous OTP and sends a fresh one to the same phone number."
           }
+        },
+        {
+          "name": "Sign in with Apple",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identityToken\": \"\",\n  \"authorizationCode\": \"\",\n  \"firstName\": \"\",\n  \"lastName\": \"\",\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/apple",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "apple"
+              ]
+            },
+            "description": "Returns the same payload as `POST /auth/google` — access token, refresh token and the sanitised user — so one screen can drive both.\n\n**`firstName` and `lastName` are optional because Apple sends them only once.** They arrive on the *first* authorization for the app and never again, and not inside the identity token at all. A returning user's request carries no name, so requiring them would make every sign-in after the first a 400. An existing account is never overwritten with a missing name.\n\n**The email may be a private relay** (`…@privaterelay.appleid.com`). It is real and deliverable and is stored like any other address — but it means an email match cannot recognise a returning user, because somebody who hid their address once and not another time looks like two people. The lookup leads with Apple's `sub`, which is stable.\n\nThe token is verified against Apple's published keys with no third-party library: the signature, `iss`, the audience against our bundle id, and `exp`. **Every failure answers the same 401** — \"wrong audience\" and \"bad signature\" are both just \"this token is not usable\", and the reason is logged rather than returned.\n\n`authorizationCode` is accepted and not yet used. It is what a server exchanges for a refresh token to detect a revoked Apple account later; taking it now means the app does not have to change again when that ships.\n\n**Requires `APPLE_BUNDLE_ID` to be set.** There is deliberately no default: a guessed audience would accept a token Apple signed for a *different* app, whose users could then sign in here. Unset refuses every token.\n"
+          }
         }
       ]
     },

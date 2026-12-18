@@ -43,6 +43,18 @@ export class AuthController {
     } catch (err) { next(err); }
   }
 
+  async appleLogin(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await authService.appleLogin(
+        req.body.identityToken,
+        req.body.language,
+        req.body.firstName,
+        req.body.lastName
+      );
+      sendSuccess(res, "Logged in with Apple", result);
+    } catch (err) { next(err); }
+  }
+
   async forgotPassword(req: Request, res: Response, next: NextFunction) {
     try {
       const result = await authService.forgotPassword(req.body.email);

@@ -110,10 +110,20 @@ export class ChatService {
     return { messages, pagination: buildPagination(total, page, limit) };
   }
 
-  async sendMessage(conversationId: string, senderId: string, content: string): Promise<IMessage> {
+  /**
+   * `context` is the optional "this message is about that listing" pair. Both send paths take it and
+   * both hand it to the one `deliverMessage`, so a message's context cannot diverge between text and
+   * image the way receipts once nearly did.
+   */
+  async sendMessage(
+    conversationId: string,
+    senderId: string,
+    content: string,
+    context?: { itemId?: string; bookingId?: string }
+  ): Promise<IMessage> {
     const recipientIds = await this.assertCanSend(conversationId, senderId);
     await assertMessageTextIsClean(content, senderId, recipientIds);
-    return this.deliverMessage(conversationId, senderId, recipientIds, { content });
+    return this.deliverMessage(conversationId, senderId, recipientIds, { content, ...context });
   }
 
   /**
@@ -127,7 +137,8 @@ export class ChatService {
     conversationId: string,
     senderId: string,
     file: { buffer: Buffer; mimetype: string },
-    caption?: string
+    caption?: string,
+    context?: { itemId?: string; bookingId?: string }
   ): Promise<IMessage> {
     const recipientIds = await this.assertCanSend(conversationId, senderId);
     // Checked before the upload, so a refused caption does not leave an orphaned S3 object.
@@ -139,6 +150,7 @@ export class ChatService {
         content: caption ?? "",
         type: "image",
         imageUrl,
+        ...context,
       });
     } catch (err) {
       await deleteFromS3(imageUrl).catch(() => {});
@@ -176,9 +188,15 @@ export class ChatService {
     conversationId: string,
     senderId: string,
     recipientIds: string[],
-    payload: { content: string; type?: MessageType; imageUrl?: string }
+    payload: {
+      content: string;
+      type?: MessageType;
+      imageUrl?: string;
+      itemId?: string;
+      bookingId?: string;
+    }
   ): Promise<IMessage> {
-    const { content, type, imageUrl } = payload;
+    const { content, type, imageUrl, itemId, bookingId } = payload;
     const connectedRecipients = recipientIds.filter((id) => isConnected(id));
     const deliveredAt =
       recipientIds.length > 0 && connectedRecipients.length === recipientIds.length
@@ -187,6 +205,8 @@ export class ChatService {
 
     const message = await chatRepo.createMessage({
       conversationId,
+      itemId,
+      bookingId,
       senderId,
       content,
       recipientIds,

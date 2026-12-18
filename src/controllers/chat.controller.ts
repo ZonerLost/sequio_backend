@@ -38,7 +38,8 @@ export class ChatController {
       const message = await chatService.sendMessage(
         String(req.params.id),
         req.user!.userId,
-        req.body.content
+        req.body.content,
+        { itemId: req.body.itemId, bookingId: req.body.bookingId }
       );
       sendCreated(res, "Message sent", message);
     } catch (err) { next(err); }
@@ -68,7 +69,8 @@ export class ChatController {
         String(req.params.id),
         req.user!.userId,
         req.file,
-        req.body.caption
+        req.body.caption,
+        { itemId: req.body.itemId, bookingId: req.body.bookingId }
       );
       sendCreated(res, "Message sent", message);
     } catch (err) { next(err); }

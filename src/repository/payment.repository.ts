@@ -6,6 +6,14 @@ import {
   PaymentStatus,
 } from "../models/payment.model";
 
+/**
+ * How long an unconfirmed `pending` payment stays in a member's history. **24 hours.**
+ *
+ * Long enough that a checkout interrupted by a phone call still shows up; short enough that
+ * yesterday's abandoned attempts are not read as money owed.
+ */
+const ABANDONED_PENDING_MS = 24 * 60 * 60 * 1000;
+
 export class PaymentRepository {
   // ── Payments ──────────────────────────────────────────────
 
@@ -43,12 +51,37 @@ export class PaymentRepository {
     page = 1,
     limit = 10
   ): Promise<{ payments: IPayment[]; total: number }> {
-    const filter =
+    const who =
       role === "payer"
         ? { payer: userId }
         : role === "payee"
           ? { payee: userId }
           : { $or: [{ payer: userId }, { payee: userId }] };
+
+    /**
+     * **Hide an abandoned checkout, keep a live one.**
+     *
+     * Every `create-intent` writes a `pending` row, and one the renter never confirmed stays
+     * `pending` forever --- so a member who opened the payment sheet three times and closed it twice
+     * read three CA$132.22 "pending" charges in their history. Reported by the app team on
+     * 2026-12-17 as their #10.
+     *
+     * Dropping `pending` altogether would be wrong: a renter who is mid-checkout, or whose sheet is
+     * open on another device, has a genuinely pending payment and should see it. So the line is
+     * **age**, not status. A Stripe intent nobody has confirmed within a day is abandoned in every
+     * practical sense, and the next attempt creates or reuses its own.
+     *
+     * `authorized` is never hidden whatever its age --- the card is held, the money is real, and the
+     * capture may legitimately be days away. `failed` is kept too: a declined card is history the
+     * renter wants to see, not noise.
+     */
+    const abandoned = new Date(Date.now() - ABANDONED_PENDING_MS);
+    const filter = {
+      $and: [
+        who,
+        { $nor: [{ status: "pending", createdAt: { $lt: abandoned } }] },
+      ],
+    };
 
     const [payments, total] = await Promise.all([
       PaymentModel.find(filter)

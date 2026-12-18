@@ -60,7 +60,7 @@ app.use(
   "/api-docs",
   swaggerUi.serve,
   swaggerUi.setup(swaggerSpec, {
-    customSiteTitle: "Larissa API Docs",
+    customSiteTitle: "Atussa API Docs",
     customCss: `.swagger-ui .topbar { background-color: #00b4a6; }`,
     swaggerOptions: {
       persistAuthorization: true,

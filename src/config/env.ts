@@ -20,6 +20,14 @@ export const ENV = {
   AWS_REGION: process.env.AWS_REGION || "ca-central-1",
   AWS_S3_BUCKET: process.env.AWS_S3_BUCKET || "zonerlost-media",
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || "",
+  /**
+   * The iOS bundle id Apple identity tokens must name as their audience.
+   *
+   * **No default.** A fallback would make the audience check pass against whatever was guessed,
+   * which is worse than no Apple sign-in: a token Apple signed for a different app is a perfect
+   * token belonging to somebody else's users. Unset means Apple sign-in refuses every token.
+   */
+  APPLE_BUNDLE_ID: process.env.APPLE_BUNDLE_ID || "",
   FACEBOOK_APP_ID: process.env.FACEBOOK_APP_ID || "",
   FACEBOOK_APP_SECRET: process.env.FACEBOOK_APP_SECRET || "",
   OTP_EXPIRES_IN_MINUTES: parseInt(process.env.OTP_EXPIRES_IN_MINUTES || "10", 10),

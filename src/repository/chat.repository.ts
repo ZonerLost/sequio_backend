@@ -103,6 +103,14 @@ export class ChatRepository {
         deletedAt: { $exists: false },
       })
         .populate("sender", "firstName lastName profilePhoto")
+        /**
+         * The per-message context, populated like the conversation's own `item` so a client renders
+         * it the same way in both places (their #8). **Widening a populate is safe; narrowing one is
+         * not** (DO-NOT #7) — nothing dereferences these yet, and a client that ignores them reads
+         * exactly what it read before.
+         */
+        .populate("item", "title photos")
+        .populate("booking", "startDate endDate status")
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit),
@@ -126,6 +134,8 @@ export class ChatRepository {
     deliveredAt?: Date;
     type?: MessageType;
     imageUrl?: string;
+    itemId?: string;
+    bookingId?: string;
   }): Promise<IMessage> {
     const message = await MessageModel.create({
       conversation: data.conversationId,
@@ -133,6 +143,10 @@ export class ChatRepository {
       content: data.content,
       type: data.type ?? "text",
       imageUrl: data.imageUrl,
+      // Spread rather than assigned, so an absent id stays absent instead of being written as null
+      // --- `field: null` matches "missing" in Mongo and `field: false` does not (DO-NOT #13).
+      ...(data.itemId ? { item: data.itemId } : {}),
+      ...(data.bookingId ? { booking: data.bookingId } : {}),
       deliveredAt: data.deliveredAt,
     });
 

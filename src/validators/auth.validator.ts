@@ -108,3 +108,20 @@ export const phoneVerifyOtpSchema = Joi.object({
   firstName: Joi.string().min(2).max(50).optional(),
   lastName: Joi.string().min(2).max(50).optional(),
 });
+
+/**
+ * Sign in with Apple. `firstName`/`lastName` are optional because **Apple sends them only on the
+ * first authorization** — a returning user's request carries none, and requiring them would make
+ * every sign-in after the first a 400.
+ *
+ * `authorizationCode` is accepted and currently unused: it is what a server exchanges for a refresh
+ * token to detect a revoked Apple account later. Taking it now means the app does not have to change
+ * again when that is built.
+ */
+export const appleAuthSchema = Joi.object({
+  identityToken: Joi.string().min(20).required(),
+  authorizationCode: Joi.string().optional(),
+  firstName: Joi.string().trim().max(60).allow("", null).optional(),
+  lastName: Joi.string().trim().max(60).allow("", null).optional(),
+  language: languageSchemaWithDefault,
+});
