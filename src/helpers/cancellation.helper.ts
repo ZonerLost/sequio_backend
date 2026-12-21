@@ -351,6 +351,19 @@ export interface CancellationQuote {
   /** The reconstructed start instant, and how much of it was inferred. */
   startsAt: Date;
   startsAtLocal: string;
+  /**
+   * Which zone `startsAt` should be *shown* in — the listing's, not the reader's.
+   *
+   * `startsAt` above is already a machine-readable instant, so a client has had everything it needs
+   * to format the date itself all along; what it could not know is that a rental's clock is the
+   * listing's local time rather than the phone's. `startsAtLocal` is a formatted **English** string
+   * and stays one for the deployed app, but a date formatted on the server has already chosen a
+   * language — the same mistake `i18n.dates` exists to prevent in notifications — so a client
+   * should format `startsAt` in this zone instead.
+   */
+  startsAtTimeZone: string;
+  /** The conditions as codes, for a client that writes its own copy. See `conditions`. */
+  conditionCodes: CancellationConditionCode[];
   timeZone: string;
   timeZoneSource: TimeZoneSource;
   clockSource: RentalStart["clockSource"];
@@ -436,6 +449,50 @@ export const cancellationConditions = (): string[] => [
 ];
 
 /**
+ * The same four conditions as **codes and numbers**, so the client writes the sentence.
+ *
+ * `conditions` above is English, and stays English: it is returned by `POST /bookings/quote` and the
+ * cancellation quote, both of which a French renter reads. The app reported a French dialog with
+ * English policy lines (their finding C) and asked for either a translated string or structured
+ * data — and said the structured form is better because then they control the wording.
+ *
+ * **They are right, and for a reason beyond convenience.** A translated sentence puts the policy's
+ * wording in two places: here and in the app's own copy for every other screen that explains
+ * cancellation. Those drift, and a refund policy that says one thing on the quote screen and another
+ * in the help page is worse than one written only in English. Codes and numbers have one source for
+ * the *rule* and one source for the *words*.
+ *
+ * `conditions` is kept beside this, unchanged, because the deployed app reads it today and removing
+ * it would blank the dialog on every installed copy until they ship.
+ */
+export interface CancellationConditionCode {
+  /** `full_refund_over_48h`, `partial_refund_24_48h`, `no_refund_under_24h`, `listing_timezone`. */
+  code: string;
+  /** Everything the sentence needs, so the client never hardcodes a threshold we can change. */
+  params: Record<string, number>;
+}
+
+export const cancellationConditionCodes = (): CancellationConditionCode[] => [
+  {
+    code: "full_refund_over_48h",
+    params: { hours: CANCELLATION_POLICY.FULL_REFUND_HOURS },
+  },
+  {
+    code: "partial_refund_24_48h",
+    params: {
+      fromHours: CANCELLATION_POLICY.PARTIAL_REFUND_HOURS,
+      toHours: CANCELLATION_POLICY.FULL_REFUND_HOURS,
+      percent: CANCELLATION_POLICY.PARTIAL_REFUND_PERCENT,
+    },
+  },
+  {
+    code: "no_refund_under_24h",
+    params: { hours: CANCELLATION_POLICY.PARTIAL_REFUND_HOURS },
+  },
+  { code: "listing_timezone", params: {} },
+];
+
+/**
  * The whole policy decision for one booking, at one moment, as numbers.
  *
  * Deliberately pure: it reads nothing, writes nothing and calls nothing external, so the same
@@ -456,6 +513,7 @@ export const quoteCancellation = (input: QuoteInput): CancellationQuote => {
     tier,
     startsAt: start.at,
     startsAtLocal: formatInZone(start.at, start.timeZone),
+    startsAtTimeZone: start.timeZone,
     timeZone: start.timeZone,
     timeZoneSource: start.timeZoneSource,
     clockSource: start.clockSource,
@@ -464,6 +522,7 @@ export const quoteCancellation = (input: QuoteInput): CancellationQuote => {
     paidCents: isPaid ? paid.paidCents : 0,
     apportionable: paid.reconciles,
     conditions: cancellationConditions(),
+    conditionCodes: cancellationConditionCodes(),
   };
 
   if (!isPaid || paid.paidCents <= 0) {

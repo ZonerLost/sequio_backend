@@ -629,10 +629,20 @@ export class PaymentService {
       currency: "CAD",
       bookingId,
       /**
-       * `deferred` rather than the original `save_card`/`immediate` wording when reusing: what the
-       * client needs is whether money moves on confirmation, and the intent can only answer that.
+       * **The canonical `ChargeWindow` vocabulary**, not a synonym.
+       *
+       * This returned `"deferred"` while the fresh path returned `"authorize_then_capture"` for the
+       * same kind of hold, so one endpoint described one thing two ways depending on whether the
+       * intent was new. The app team spotted it and noted that nothing broke only because they read
+       * `authorizationOnly` instead --- which is luck, not design.
+       *
+       * On a **reuse** the window describes what the existing intent will now do, read off
+       * `capture_method`. A `save_card` booking that fell back to charging at booking time therefore
+       * reports `immediate` here, which is the honest answer: that is what happens to the money.
+       * `fellBackToImmediate` on the original response is where the naming of the window it *would*
+       * have had lives.
        */
-      chargeWindow: held ? "deferred" : "immediate",
+      chargeWindow: held ? "authorize_then_capture" : "immediate",
       capturesAt: row?.captureDueAt ?? null,
       authorizationOnly: held,
       /** True once the renter has confirmed and the hold is live, so the app can stop offering Pay Now. */

@@ -270,6 +270,29 @@ PaymentSchema.index(
   { booking: 1 },
   { unique: true, partialFilterExpression: { status: "completed" }, name: "one_completed_per_booking" }
 );
+
+/**
+ * **One payment row per Stripe PaymentIntent.** An intent is one payment; two rows pointing at it
+ * are always a bug.
+ *
+ * Added 2026-12-21 after exactly that happened: `findPendingByBooking` filtered on `pending`, so
+ * once a row became `authorized` a repeat `create-intent` wrote a second row for the same intent.
+ * Stripe's idempotency key meant both pointed at the *same* PI, so nothing looked wrong until the
+ * capture job found two rows, captured once, and failed the second with "already captured" ---
+ * which starts the renter's grace and ends, a day later, in a paid booking being cancelled.
+ *
+ * The service fix stops it being created; this stops it being possible. Sparse, because a payment
+ * recorded without Stripe (the legacy client-asserted path) has no intent id and several such rows
+ * must not collide on a missing field.
+ */
+PaymentSchema.index(
+  { stripePaymentIntentId: 1 },
+  {
+    unique: true,
+    sparse: true,
+    name: "one_payment_per_intent",
+  }
+);
 /**
  * The payout job's query: completed platform charges with no transfer yet.
  *

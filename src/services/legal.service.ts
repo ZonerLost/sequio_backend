@@ -65,6 +65,106 @@ export interface PendingDocument {
   firstTime: boolean;
 }
 
+/**
+ * Join lines that a PDF broke mid-sentence, so a phone renders paragraphs instead of ragged lines.
+ *
+ * The documents were extracted from the client's PDFs, which wrap at a fixed column width. Stored
+ * verbatim, `content` reads as
+ *
+ * ```
+ * ...enterprise number
+ * 1182593971), with its head office at...
+ * ```
+ *
+ * which on a narrow screen produces orphan words on every third line. Reported by the app team on
+ * 2026-12-18.
+ *
+ * ## Why this happens on read rather than in the stored text
+ *
+ * **A published version is never edited** — that rule is why an acceptance can prove what somebody
+ * agreed to months later, and quietly rewriting the stored bytes to fix our own transcription would
+ * hollow it out. Republishing as a new number would be worse: it would read as a revision the client
+ * made, when the words have not changed by a character.
+ *
+ * Whitespace is presentation. A paragraph wrapped at 110 columns and the same paragraph on one line
+ * are the same text, and this changes nothing a reader could disagree about — it only stops the
+ * renderer inheriting the PDF's column width. The stored document remains byte-for-byte what was
+ * published.
+ *
+ * ## What is deliberately *not* joined
+ *
+ * - **A blank line** always separates paragraphs and is preserved.
+ * - **A bullet or a numbered clause** starts its own line; joining "• the Rental Policy..." onto the
+ *   sentence above it would turn a list into prose and lose the structure of a legal document.
+ * - **A short line that ends a paragraph.** A line ending in `.`, `;`, `:` or `?` is a finished
+ *   thought, so the next line starts fresh rather than being glued on.
+ * - **A heading** — a short line with no terminal punctuation followed by a blank line.
+ */
+export const reflowParagraphs = (text: string): string => {
+  if (!text) return text;
+
+  const lines = text.split("\n");
+  const out: string[] = [];
+  let buffer = "";
+
+  /** A list item, a numbered clause, or a lettered sub-clause: each owns its line. */
+  const startsBlock = (line: string): boolean =>
+    /^\s*(?:[•\-\u2022\u25cf*]|\(?[a-z0-9]{1,3}[.)])\s+/i.test(line);
+
+  /**
+   * **The real signal is line length, not punctuation.**
+   *
+   * The first attempt joined on "did this line end a sentence", which glued every heading to the
+   * paragraph beneath it: `1. Qui nous sommes et à quoi servent ces Conditions` has no full stop, so
+   * it absorbed the next line, and the document's title swallowed its own version line.
+   *
+   * These documents are wrapped at a fixed column of roughly 110 characters, so a line that was
+   * *wrapped* is long by construction and a line that is short ended for a reason — it is a heading,
+   * a title, the last line of a paragraph, or a standalone. Joining only long lines is the classic
+   * de-wrapping rule and it gets headings right without having to recognise them.
+   */
+  const WRAPPED_AT_LEAST = 70;
+  const wasWrapped = (line: string): boolean => line.length >= WRAPPED_AT_LEAST;
+
+  const flush = () => {
+    if (buffer.trim()) out.push(buffer.trim());
+    buffer = "";
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      flush();
+      // Collapse runs of blank lines to one, so paragraph spacing is even.
+      if (out[out.length - 1] !== "") out.push("");
+      continue;
+    }
+
+    if (startsBlock(trimmed)) {
+      flush();
+      buffer = trimmed;
+      /**
+       * The length rule applies here too, and forgetting it left every numbered heading glued to
+       * the paragraph below: `1. Qui nous sommes et à quoi servent ces Conditions` starts a block,
+       * is short, and therefore ended. A long bullet that genuinely wrapped still collects its
+       * continuation on the next pass.
+       */
+      if (!wasWrapped(trimmed)) flush();
+      continue;
+    }
+
+    buffer = buffer ? `${buffer} ${trimmed}` : trimmed;
+
+    // Short line: whatever it was, it ended here.
+    if (!wasWrapped(trimmed)) flush();
+  }
+  flush();
+
+  // One blank line between paragraphs, none at either end.
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+};
+
 export class LegalService {
   /** The current version of one document, or null if nothing has been published yet. */
   async current(slug: LegalDocumentSlug) {
@@ -115,7 +215,8 @@ export class LegalService {
     if (!doc) throw new AppError("That document has not been published yet", HTTP_STATUS.NOT_FOUND);
 
     const lang: Language = language ? resolveLanguage(language) : "fr";
-    const content = lang === "en" ? doc.content.en ?? doc.content.fr : doc.content.fr;
+    const raw = lang === "en" ? doc.content.en ?? doc.content.fr : doc.content.fr;
+    const content = reflowParagraphs(raw);
     const title = lang === "en" ? doc.title.en ?? doc.title.fr : doc.title.fr;
     // Says which translation was actually served, because `en` falls back to `fr` when a version
     // was published in French alone — and an acceptance has to record what the person read.

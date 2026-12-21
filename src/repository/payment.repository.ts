@@ -37,8 +37,34 @@ export class PaymentRepository {
     return PaymentModel.findOne({ booking: bookingId, status: "completed" });
   }
 
+  /**
+   * The booking's payment that is **not yet settled** — pending *or* authorized.
+   *
+   * It filtered on `pending` alone, and adding the `authorized` status on 2026-12-17 silently broke
+   * it: once `recordAuthorization` flipped the row, a repeat `create-intent` found nothing here,
+   * skipped the whole reuse branch, and wrote a **second payment row for the same booking and the
+   * same PaymentIntent**. Found in production on 2026-12-21 on the app team's held booking, ten
+   * hours before its capture was due.
+   *
+   * The consequence was not a tidy duplicate. At capture time the job would have found both rows,
+   * captured the intent once, and failed on the second with "already captured" --- and a failed
+   * capture starts the renter's 24-hour grace **and tells them their payment failed**. A day later
+   * `expire-unpaid-captures` would have cancelled a booking that was paid for, because `accepted` is
+   * in `LIVE_BOOKING_STATUSES`.
+   *
+   * This is the same shape as the capture job filter fixed in the same change: **adding a status to
+   * an enum means auditing every query that names the old one.** The enum is not the contract.
+   */
+  async findUnsettledByBooking(bookingId: string): Promise<IPayment | null> {
+    return PaymentModel.findOne({
+      booking: bookingId,
+      status: { $in: ["pending", "authorized"] },
+    });
+  }
+
+  /** @deprecated Use `findUnsettledByBooking` --- this misses an authorized hold. */
   async findPendingByBooking(bookingId: string): Promise<IPayment | null> {
-    return PaymentModel.findOne({ booking: bookingId, status: "pending" });
+    return this.findUnsettledByBooking(bookingId);
   }
 
   async findByPaymentIntentId(paymentIntentId: string): Promise<IPayment | null> {
