@@ -166,6 +166,19 @@ export const itemQuerySchema = Joi.object({
   page: Joi.number().integer().min(1).default(1),
   limit: Joi.number().integer().min(1).max(50).default(10),
   /**
+   * The language for the `labels` object on each row.
+   *
+   * **Not constrained to the two languages we ship, deliberately.** `requestLanguage()` narrows it
+   * and deliberately falls *through* to `Accept-Language` for a value it does not recognise, so a
+   * `?lang=es` from a stale build should pick up the phone's French rather than 400. Constraining
+   * it here would make browse fail outright for that client — the same mistake that stopped a phone
+   * set to Spanish from creating an account in November.
+   *
+   * It has to be declared at all because `stripUnknown: true` deletes any key with no Joi entry,
+   * which is how `?lang=` reached the controller as `undefined` on the day labels shipped.
+   */
+  lang: Joi.string().optional(),
+  /**
    * Either vocabulary. A legacy slug is translated to the most precise taxonomy level it means —
    * `cameras` finds Photography & video, not the whole of Electronics. See categoryFilter().
    */
@@ -206,6 +219,19 @@ export const classifyQuerySchema = Joi.object({
 });
 
 export const feedQuerySchema = Joi.object({
+  /**
+   * The language for the `labels` object on each row.
+   *
+   * **Not constrained to the two languages we ship, deliberately.** `requestLanguage()` narrows it
+   * and deliberately falls *through* to `Accept-Language` for a value it does not recognise, so a
+   * `?lang=es` from a stale build should pick up the phone's French rather than 400. Constraining
+   * it here would make browse fail outright for that client — the same mistake that stopped a phone
+   * set to Spanish from creating an account in November.
+   *
+   * It has to be declared at all because `stripUnknown: true` deletes any key with no Joi entry,
+   * which is how `?lang=` reached the controller as `undefined` on the day labels shipped.
+   */
+  lang: Joi.string().optional(),
   lat: Joi.number().min(-90).max(90).optional(),
   lng: Joi.number().min(-180).max(180).optional(),
   radius: Joi.number().min(1).max(MAX_RADIUS_KM).optional(),
