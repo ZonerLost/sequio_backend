@@ -71,6 +71,59 @@ const recipientOf = async (
   }
 };
 
+/**
+ * Re-render one stored notification in `lang`, falling back to the text as it was sent.
+ *
+ * **Never throws and never blanks a row.** A notification list that fails to render is worse than
+ * one in the wrong language, so every step that could fail — a missing key, unparseable JSON, a
+ * template removed since — leaves the stored `title` and `body` exactly as they are.
+ */
+const renderStored = (notification: unknown, lang: Language): unknown => {
+  const n = notification as {
+    toObject?: () => Record<string, unknown>;
+    data?: Map<string, string> | Record<string, string>;
+    title?: string;
+    body?: string;
+  };
+  const plain = (typeof n.toObject === "function" ? n.toObject() : { ...n }) as Record<string, unknown>;
+
+  // `data` is a mongoose Map on a hydrated document and a plain object on a lean one.
+  const rawData = plain.data as Map<string, string> | Record<string, string> | undefined;
+  const get = (k: string): string | undefined =>
+    rawData instanceof Map ? rawData.get(k) : (rawData as Record<string, string> | undefined)?.[k];
+
+  const key = get("i18nKey");
+  const storedLang = get("i18nLang");
+  if (!key) return plain;
+  // Already in the right language: nothing to gain, and re-rendering risks a template that has
+  // since changed producing different words from the ones that were actually sent.
+  if (storedLang === lang) return plain;
+
+  try {
+    const raw = get("i18nRaw");
+    if (!raw) return plain;
+    const { params = {}, money = {}, dates = {} } = JSON.parse(raw) as {
+      params?: Record<string, string | number>;
+      money?: Record<string, number>;
+      dates?: Record<string, string>;
+    };
+
+    const rendered: Record<string, string | number> = { ...params };
+    for (const [name, cents] of Object.entries(money)) {
+      rendered[name] = formatMoney(cents, lang);
+    }
+    for (const [name, iso] of Object.entries(dates)) {
+      rendered[name] = formatDateTime(new Date(iso), lang);
+    }
+
+    const out = renderNotification(key as never, lang, rendered);
+    if (!out.title && !out.body) return plain;
+    return { ...plain, title: out.title, body: out.body, renderedLanguage: lang };
+  } catch {
+    return plain;
+  }
+};
+
 export class NotificationService {
   // Core method — used internally by other services
   async send(data: {
@@ -158,6 +211,34 @@ export class NotificationService {
             // parameter called `bookingId` would otherwise overwrite the real `bookingId` the app
             // navigates with. Amounts are the formatted ones, so the app needs no currency rules.
             i18nParams: JSON.stringify(renderParams),
+            /**
+             * **The unformatted inputs**, so the row can be rendered again in another language.
+             *
+             * `i18nParams` above holds the *formatted* values — `$120.00`, `12 décembre 2026` —
+             * because the app was meant to redisplay a stored row without currency rules. That makes
+             * it useless for re-rendering: a French sentence built from it would read
+             * "120,00 $" nowhere and "$120.00" in the middle, which looks like a translation bug
+             * rather than the data problem it is.
+             *
+             * So the cents and the `Date`s are kept as they arrived. `renderStored()` below uses
+             * these; `i18nParams` stays for the app's existing use and for rows written before this.
+             */
+            ...(Object.keys(data.i18n.money ?? {}).length ||
+            Object.keys(data.i18n.dates ?? {}).length ||
+            Object.keys(data.i18n.params ?? {}).length
+              ? {
+                  i18nRaw: JSON.stringify({
+                    params: data.i18n.params ?? {},
+                    money: data.i18n.money ?? {},
+                    dates: Object.fromEntries(
+                      Object.entries(data.i18n.dates ?? {}).map(([k, v]) => [
+                        k,
+                        v instanceof Date ? v.toISOString() : String(v),
+                      ])
+                    ),
+                  }),
+                }
+              : {}),
           }
         : data.data,
     };
@@ -220,11 +301,34 @@ export class NotificationService {
     }
   }
 
-  async getMyNotifications(userId: string, page = 1, limit = 20) {
+  /**
+   * The member's notifications, **rendered in the language they are reading in now**.
+   *
+   * A notification is stored rendered, because a push is drawn by the operating system and there is
+   * no client code between us and the lock screen. That is right for the push and wrong for the
+   * list: somebody who switches to French still saw English titles for everything created before
+   * the switch, because the stored text is the text from the moment it was sent. Reported by the app
+   * team on 2026-12-18 (their D).
+   *
+   * So the list re-renders from `i18nKey` and the **raw** inputs. The stored `title`/`body` remain
+   * the fallback, which is what every row written before this has and all a row with no key ever
+   * had.
+   *
+   * `language` is the request's — the app sends `Accept-Language` on every call — falling back to
+   * the profile. That is deliberately the *reading* language rather than the stored one: a member
+   * who switched to French wants the whole list in French, including yesterday's.
+   */
+  async getMyNotifications(userId: string, page = 1, limit = 20, language?: string) {
     const { notifications, total, unreadCount } =
       await notificationRepo.findByUser(userId, page, limit);
+
+    const lang: Language = language
+      ? resolveLanguage(language)
+      : ((await UserModel.findById(userId).select("language").lean()) as { language?: Language } | null)
+          ?.language ?? "en";
+
     return {
-      notifications,
+      notifications: notifications.map((n) => renderStored(n, lang)),
       unreadCount,
       pagination: buildPagination(total, page, limit),
     };

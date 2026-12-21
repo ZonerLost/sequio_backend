@@ -11,7 +11,10 @@ export class NotificationController {
       const result = await notificationService.getMyNotifications(
         req.user!.userId,
         Number(page) || 1,
-        Number(limit) || 20
+        Number(limit) || 20,
+        // The language they are reading in now, not the one each row was written in. The app sends
+        // `Accept-Language` on every call; `?lang=` is accepted too, like the legal routes.
+        (req.query.lang as string) ?? (req.headers["accept-language"] as string)
       );
       sendSuccess(res, "Notifications retrieved", result.notifications, 200, result.pagination);
     } catch (err) { next(err); }
