@@ -31,6 +31,12 @@ import {
   isValidLatLng,
   LatLng,
 } from "../helpers/location.helper";
+import {
+  catalogLabelLookup,
+  withCatalogLabels,
+  withCatalogLabelsAll,
+} from "../helpers/catalog-labels.helper";
+import { DEFAULT_LANGUAGE, Language } from "../i18n";
 import { HTTP_STATUS, CONSTANTS } from "../config/constants";
 import { IItem, IWeeklySchedule, PaginationMeta } from "../types";
 import { CO2_BY_CATEGORY } from "../models/eco.model";
@@ -344,7 +350,11 @@ export class ItemService {
    * @param viewer who is asking, for section 5.4. An absent viewer is anonymous, and an
    *   anonymous caller never sees an exact address.
    */
-  async getItems(query: Record<string, unknown>, viewer: LocationViewer = {}) {
+  async getItems(
+    query: Record<string, unknown>,
+    viewer: LocationViewer = {},
+    lang: Language = DEFAULT_LANGUAGE
+  ) {
     const {
       page = 1,
       limit = 10,
@@ -462,12 +472,19 @@ export class ItemService {
       hasPrev: Number(page) > 1,
     };
 
-    return { items: withLocationPrivacyAll(items, viewer), pagination };
+    // Labels last, after masking, because masking already produced the plain objects these spread
+    // from — and one lookup serves the whole page (section G of the 2026-12-18 hand-off).
+    const labels = await catalogLabelLookup();
+    return {
+      items: withCatalogLabelsAll(withLocationPrivacyAll(items, viewer), labels, lang),
+      pagination,
+    };
   }
 
   async getFeed(
     query: { lat?: number; lng?: number; radius?: number; limit?: number },
-    viewer: LocationViewer = {}
+    viewer: LocationViewer = {},
+    lang: Language = DEFAULT_LANGUAGE
   ) {
     const { lat, lng, radius = DEFAULT_RADIUS_KM, limit = 10 } = query;
     const baseFilter: FilterQuery = visibleToPublic();
@@ -491,21 +508,34 @@ export class ItemService {
     // Masking runs after `attachDistance`, which already returns plain objects. Distance is
     // computed from the real point and then the point is rounded — a renter still sees an
     // accurate "2.3 km away" on a card whose pin is a circle.
+    const labels = await catalogLabelLookup();
+    const shape = (rows: IItem[]) =>
+      withCatalogLabelsAll(withLocationPrivacyAll(attachDistance(rows, centre), viewer), labels, lang);
+
     return {
-      nearMe: withLocationPrivacyAll(attachDistance(nearMe.items, centre), viewer),
-      popular: withLocationPrivacyAll(attachDistance(popular.items, centre), viewer),
-      recent: withLocationPrivacyAll(attachDistance(recent.items, centre), viewer),
+      nearMe: shape(nearMe.items),
+      popular: shape(popular.items),
+      recent: shape(recent.items),
     };
   }
 
-  async getItemById(id: string, viewer: LocationViewer = {}): Promise<Record<string, unknown>> {
+  async getItemById(
+    id: string,
+    viewer: LocationViewer = {},
+    lang: Language = DEFAULT_LANGUAGE
+  ): Promise<Record<string, unknown>> {
     const item = await itemRepo.findById(id);
     if (!item) throw new AppError("Item not found", HTTP_STATUS.NOT_FOUND);
-    return withLocationPrivacy(item, viewer);
+    return withCatalogLabels(withLocationPrivacy(item, viewer), await catalogLabelLookup(), lang);
   }
 
-  async getMyListings(ownerId: string): Promise<IItem[]> {
-    return itemRepo.findByOwner(ownerId);
+  /**
+   * An owner's own listings are labelled too. They are the one read path with no location masking —
+   * an owner always sees their own address — so the labels go on the raw rows.
+   */
+  async getMyListings(ownerId: string, lang: Language = DEFAULT_LANGUAGE) {
+    const rows = await itemRepo.findByOwner(ownerId);
+    return withCatalogLabelsAll(rows, await catalogLabelLookup(), lang);
   }
 
   async updateItem(

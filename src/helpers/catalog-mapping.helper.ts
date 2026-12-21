@@ -73,6 +73,12 @@ export const UNPLACEABLE_LEGACY_SLUGS = ["other", "vehicles"];
 
 // ── the taxonomy, cached ────────────────────────────────────────────────────────────────────────
 
+/** A node's display names. Display only — never an identifier (rule 1 in `catalog.model.ts`). */
+export interface NodeNames {
+  en: string;
+  fr: string | null;
+}
+
 interface TaxonomySnapshot {
   categories: Set<string>;
   /** subcategory slug → its category slug */
@@ -82,6 +88,21 @@ interface TaxonomySnapshot {
     string,
     { subcategory: string; eligibility: string; eligibilityNote: string | null }
   >;
+  /**
+   * Display names, **keyed per level rather than in one flat map by slug**.
+   *
+   * All 131 slugs are distinct across the three levels today, so one map would work — and would be
+   * relying on a property the database does not enforce. `slug` is unique per *collection*, so
+   * nothing stops an administrator creating a subcategory that shares a category's slug, and a flat
+   * map would then silently label one as the other. The caller always knows which level it is
+   * reading (`taxonomy.category` is a category), so keying by level costs nothing and cannot
+   * collide.
+   */
+  names: {
+    categories: Map<string, NodeNames>;
+    subcategories: Map<string, NodeNames>;
+    itemTypes: Map<string, NodeNames>;
+  };
 }
 
 /**
@@ -101,11 +122,22 @@ export const invalidateTaxonomyCache = (): void => {
 export const taxonomySnapshot = async (): Promise<TaxonomySnapshot> => {
   if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.snapshot;
 
+  // `nameEn nameFr` are a **widening** of these three selects, not a narrowing (DO-NOT #7), and they
+  // ride on queries that already run — so labelling a listing costs no extra round trip and shares
+  // this cache. A second cache with its own TTL would let the two drift: an administrator renaming a
+  // node would see enforcement and labels disagree for up to a minute.
   const [cats, subs, types] = await Promise.all([
-    CategoryModel.find({}).select("slug").lean(),
-    SubcategoryModel.find({}).select("slug category").lean(),
-    ItemTypeModel.find({}).select("slug subcategory eligibility eligibilityNote").lean(),
+    CategoryModel.find({}).select("slug nameEn nameFr").lean(),
+    SubcategoryModel.find({}).select("slug category nameEn nameFr").lean(),
+    ItemTypeModel.find({})
+      .select("slug subcategory eligibility eligibilityNote nameEn nameFr")
+      .lean(),
   ]);
+
+  const namesOf = (rows: { slug: string; nameEn: string; nameFr?: string | null }[]) =>
+    new Map<string, NodeNames>(
+      rows.map((r) => [r.slug, { en: r.nameEn, fr: r.nameFr ?? null }])
+    );
 
   const snapshot: TaxonomySnapshot = {
     categories: new Set(cats.map((c) => c.slug)),
@@ -120,6 +152,11 @@ export const taxonomySnapshot = async (): Promise<TaxonomySnapshot> => {
         },
       ])
     ),
+    names: {
+      categories: namesOf(cats),
+      subcategories: namesOf(subs),
+      itemTypes: namesOf(types),
+    },
   };
 
   cache = { at: Date.now(), snapshot };

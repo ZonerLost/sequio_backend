@@ -306,6 +306,27 @@ const options: swaggerJsdoc.Options = {
               enum: ["new", "like_new", "good", "fair"],
               example: "like_new",
             },
+            labels: {
+              type: "object",
+              description:
+                "Display names for this listing's slugs, in the reading language — read-only, " +
+                "and returned on every item read path (`GET /items`, `/items/feed`, `/items/:id`, " +
+                "`/items/my-listings`). The language is `?lang=` if given, then `Accept-Language`, " +
+                "then English. **Render these, do not build a label from the slug**: " +
+                "`home_kitchen` is 'Home & Kitchen', not 'Home kitchen', and in French a slug " +
+                "produces nothing usable. Every slug field keeps its exact value beside these — a " +
+                "slug is the identifier, a label never is. A `null` means the catalogue has no name " +
+                "for that slug (a retired node, or `category: \"other\"`, which has no home in the " +
+                "tree): fall back to your own rendering. A node the client has not translated yet " +
+                "returns its English name rather than a machine-made French one.",
+              properties: {
+                category: { type: "string", nullable: true, example: "Outils et rénovation" },
+                subcategory: { type: "string", nullable: true, example: "Outils électriques" },
+                itemType: { type: "string", nullable: true, example: "Perceuse" },
+                condition: { type: "string", nullable: true, example: "Bon état" },
+                language: { type: "string", enum: ["en", "fr"], example: "fr" },
+              },
+            },
             deliveryOptions: {
               type: "object",
               properties: {
