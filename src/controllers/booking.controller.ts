@@ -5,6 +5,7 @@ import { notReturnedService } from "../services/not-returned.service";
 import { extensionRequestService } from "../services/extension-request.service";
 import { RefundRequestService } from "../services/refund-request.service";
 import { sendSuccess, sendCreated } from "../helpers/response.helper";
+import { requestLanguage } from "../i18n";
 
 const bookingService = new BookingService();
 const ownerCancellationService = new OwnerCancellationService();
@@ -113,6 +114,12 @@ export class BookingController {
         itemId
       );
       sendSuccess(res, "Quote calculated", quote);
+    } catch (err) { next(err); }
+  }
+
+  async getStatuses(req: Request, res: Response, next: NextFunction) {
+    try {
+      sendSuccess(res, "Booking statuses retrieved", bookingService.listStatuses(requestLanguage(req)));
     } catch (err) { next(err); }
   }
 

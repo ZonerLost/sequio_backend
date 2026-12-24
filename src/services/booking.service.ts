@@ -19,7 +19,13 @@ import { OwnerCancellationService } from "./owner-cancellation.service";
 import { CancellationService } from "./cancellation.service";
 import { RefundRequestService } from "./refund-request.service";
 import { HTTP_STATUS } from "../config/constants";
-import { IBooking } from "../models/booking.model";
+import {
+  BOOKING_STATUSES,
+  IBooking,
+  LIVE_BOOKING_STATUSES,
+} from "../models/booking.model";
+import { DEFAULT_LANGUAGE, Language } from "../i18n";
+import { bookingStatusLabel } from "../i18n/labels";
 import { buildPagination } from "../helpers/pagination.helper";
 import { ATUSSA_FEE_EXPLAINER, calculatePriceBreakdown } from "../helpers/pricing.helper";
 import {
@@ -386,6 +392,32 @@ export class BookingService {
     // A new booking cannot have photos yet, so this only normalises the shape — every method that
     // returns a booking returns the same thing, with no endpoint to remember as an exception.
     return withSignedBookingPhotos(booking);
+  }
+
+  /**
+   * The booking status vocabulary, for a client that wants to render a status it does not have copy
+   * for. Section 6 of the 2026-12-18 hand-off.
+   *
+   * **A list rather than a field on each booking**, and the reason is worth keeping. Threading a
+   * language through `withSignedBookingPhotos` would touch fifteen call sites across two services,
+   * and any one of them left on the default would serve a French reader English labels — silently,
+   * with nothing failing. That is the shape of DO-NOT #13. These are nine values that change only
+   * when somebody deploys, so a client can hold them safely; the catalogue could not be handled this
+   * way because an administrator edits it at runtime and a cached copy would go stale.
+   *
+   * Returned as an ordered array, not a map, because the order **is** the lifecycle and a client
+   * building a progress indicator needs it. `value` is the stored string and the only identifier.
+   */
+  listStatuses(lang: Language = DEFAULT_LANGUAGE) {
+    return {
+      language: lang,
+      statuses: BOOKING_STATUSES.map((value) => ({
+        value,
+        label: bookingStatusLabel(value, lang) ?? value,
+        /** The states in which the renter still holds a live claim on the item. */
+        live: (LIVE_BOOKING_STATUSES as readonly string[]).includes(value),
+      })),
+    };
   }
 
   async getSentBookings(renterId: string, status?: string, page = 1, limit = 10) {

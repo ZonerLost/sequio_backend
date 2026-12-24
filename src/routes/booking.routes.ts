@@ -28,6 +28,11 @@ router.post("/quote", validate(quoteSchema), ctrl.getQuote.bind(ctrl));
 router.use(authenticate);
 
 router.post("/", validate(createBookingSchema), ctrl.createBooking.bind(ctrl));
+/**
+ * The status vocabulary, localised. **Must stay above `GET /:id`** — one segment, same verb,
+ * so `/:id` would swallow it and answer "Invalid ID format" (DO-NOT #1).
+ */
+router.get("/statuses", ctrl.getStatuses.bind(ctrl));
 router.get("/sent", validate(bookingQuerySchema, "query"), ctrl.getSentBookings.bind(ctrl));
 router.get("/received", validate(bookingQuerySchema, "query"), ctrl.getReceivedBookings.bind(ctrl));
 /**

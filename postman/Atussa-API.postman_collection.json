@@ -2335,6 +2335,36 @@
           }
         },
         {
+          "name": "The booking status vocabulary, localised",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings/statuses",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings",
+                "statuses"
+              ],
+              "query": [
+                {
+                  "key": "lang",
+                  "value": "en",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Every value `booking.status` can hold, in lifecycle order, with a display label in the reading language. Public and unauthenticated — it is a vocabulary, not anybody's data.\n\nLanguage is `?lang=` first, then `Accept-Language`, then English.\n\n`value` is the stored string and the only identifier — **filter and compare on `value`, never on `label`.** Note that `accepted` is labelled **\"Confirmed\"** (`Confirmée`): the client's own documents call it that, and renaming the stored value would break every deployed app and the admin panel, which filter on these strings. This endpoint is that mapping, done once on the server.\n\nThe array order is the lifecycle, so a client building a progress indicator can use it directly. `live` marks the states in which the renter still holds a claim on the item.\n\nFetch once and cache: these change only when the backend is deployed. `paymentStatus` is deliberately **not** included — `payout_pending` means \"Paid\" to a renter and \"Payout pending\" to an owner, so one label would be wrong for one of them.\n"
+          }
+        },
+        {
           "name": "Get my bookings as renter",
           "request": {
             "method": "GET",

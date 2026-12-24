@@ -154,6 +154,62 @@
 
 /**
  * @swagger
+ * /bookings/statuses:
+ *   get:
+ *     summary: The booking status vocabulary, localised
+ *     description: >
+ *       Every value `booking.status` can hold, in lifecycle order, with a display label in the
+ *       reading language. Public and unauthenticated — it is a vocabulary, not anybody's data.
+ *
+ *
+ *       Language is `?lang=` first, then `Accept-Language`, then English.
+ *
+ *
+ *       `value` is the stored string and the only identifier — **filter and compare on `value`,
+ *       never on `label`.** Note that `accepted` is labelled **"Confirmed"** (`Confirmée`): the
+ *       client's own documents call it that, and renaming the stored value would break every
+ *       deployed app and the admin panel, which filter on these strings. This endpoint is that
+ *       mapping, done once on the server.
+ *
+ *
+ *       The array order is the lifecycle, so a client building a progress indicator can use it
+ *       directly. `live` marks the states in which the renter still holds a claim on the item.
+ *
+ *
+ *       Fetch once and cache: these change only when the backend is deployed. `paymentStatus` is
+ *       deliberately **not** included — `payout_pending` means "Paid" to a renter and "Payout
+ *       pending" to an owner, so one label would be wrong for one of them.
+ *     tags: [Bookings]
+ *     parameters:
+ *       - in: query
+ *         name: lang
+ *         schema: { type: string, enum: [en, fr] }
+ *     responses:
+ *       200:
+ *         description: Booking statuses retrieved
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 message: { type: string, example: Booking statuses retrieved }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     language: { type: string, enum: [en, fr], example: fr }
+ *                     statuses:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           value: { type: string, example: accepted }
+ *                           label: { type: string, example: Confirmée }
+ *                           live: { type: boolean, example: true }
+ */
+
+/**
+ * @swagger
  * /bookings/sent:
  *   get:
  *     summary: Get my bookings as renter
