@@ -25,14 +25,24 @@ const router = Router();
 const ctrl = new BookingController();
 
 router.post("/quote", validate(quoteSchema), ctrl.getQuote.bind(ctrl));
+
+/**
+ * The booking status vocabulary, localised.
+ *
+ * **Above `router.use(authenticate)` on purpose** — it is a vocabulary, not anybody's data, and it
+ * reads nothing about the caller. It was first placed below the guard and answered
+ * `Access token required` while both the Swagger block and the note to the app team called it
+ * public: documentation written from the intent rather than from a request against the running
+ * route. Verified against the deployed API, which is the only thing that settles it.
+ *
+ * It must also stay **above `GET /:id`** — one segment, same verb, so `/:id` would swallow it and
+ * answer "Invalid ID format" (DO-NOT #1). Sitting here satisfies both constraints at once.
+ */
+router.get("/statuses", ctrl.getStatuses.bind(ctrl));
+
 router.use(authenticate);
 
 router.post("/", validate(createBookingSchema), ctrl.createBooking.bind(ctrl));
-/**
- * The status vocabulary, localised. **Must stay above `GET /:id`** — one segment, same verb,
- * so `/:id` would swallow it and answer "Invalid ID format" (DO-NOT #1).
- */
-router.get("/statuses", ctrl.getStatuses.bind(ctrl));
 router.get("/sent", validate(bookingQuerySchema, "query"), ctrl.getSentBookings.bind(ctrl));
 router.get("/received", validate(bookingQuerySchema, "query"), ctrl.getReceivedBookings.bind(ctrl));
 /**
