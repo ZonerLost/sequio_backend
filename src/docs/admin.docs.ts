@@ -371,6 +371,41 @@
 
 /**
  * @swagger
+ * /admin/catalog/analytics:
+ *   get:
+ *     summary: Per-node listing and booking figures
+ *     tags: [Admin]
+ *     security:
+ *       - BearerAuth: []
+ *     description: >
+ *       Listings, boosted listings, bookings, paid revenue, booking lead time, ratings and review
+ *       counts, grouped by `taxonomy.category` / `subcategory` / `itemType`.
+ *
+ *
+ *       Replaced a wholly fabricated admin page on 2026-12-28. **There are no view figures and no
+ *       conversion rate**, because nothing tracks views — there is no counter on the item model and
+ *       no event that would feed one — so those could only ever be invented.
+ *
+ *
+ *       A listing with no taxonomy is grouped under nulls rather than dropped, so the listing
+ *       counts still sum to the real total. **Revenue counts only bookings whose `paymentStatus` is
+ *       in `PAID_PAYMENT_STATUSES`**, so it agrees with Payments instead of contradicting it;
+ *       `partially_refunded` counts, `refunded` does not. `avgRating` is averaged over listings that
+ *       actually carry a rating, because including the zeros reports every node as near-zero.
+ *     parameters:
+ *       - in: query
+ *         name: start
+ *         schema: { type: string, format: date-time }
+ *       - in: query
+ *         name: end
+ *         schema: { type: string, format: date-time }
+ *     responses:
+ *       200:
+ *         description: Catalog analytics retrieved
+ */
+
+/**
+ * @swagger
  * /admin/catalog:
  *   get:
  *     summary: The whole catalogue, as an administrator needs to see it

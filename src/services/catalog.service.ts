@@ -8,6 +8,8 @@ import {
   AliasKind,
 } from "../models/catalog.model";
 import { ItemModel } from "../models/item.model";
+import { BookingModel } from "../models/booking.model";
+import { PAID_PAYMENT_STATUSES } from "../helpers/cancellation.helper";
 import { normalise } from "../helpers/classification.helper";
 import { invalidateTaxonomyCache } from "../helpers/catalog-mapping.helper";
 import { AppError } from "../middleware/error.middleware";
@@ -591,6 +593,147 @@ export class CatalogService {
   }
 
   /** The alias kinds and what each one weighs, so the admin screen does not hardcode them. */
+  /**
+   * Per-node performance, aggregated in Mongo.
+   *
+   * ## Why this exists at all
+   *
+   * The admin panel's Products page was **entirely fabricated** — a static product list run through
+   * sine waves, seeds and a seasonality model, with no API client in the service file at all. Every
+   * figure on it was invented, presented beside real controls, with nothing saying which was which.
+   *
+   * ## Views are not here, and that is the point
+   *
+   * The mock reported views and a view-to-booking conversion rate. **Nothing tracks views** — there
+   * is no counter on the item model and no event that would feed one — so those numbers could only
+   * ever be invented. They are deleted rather than replaced: a page that shows four real columns
+   * and silently drops two is honest; one that keeps inventing two is not.
+   *
+   * ## Aggregated server-side, not counted in the client
+   *
+   * At 29 listings and 26 bookings a client could fetch both lists and group them, and that is
+   * exactly the shortcut that becomes permanent and then breaks quietly when a page of results stops
+   * being the whole dataset. The grouping is a `$lookup` and two `$group`s here, correct at any size.
+   *
+   * **Revenue counts only bookings that were actually paid.** `PAID_PAYMENT_STATUSES` is the same
+   * list the rest of the codebase uses, including `partially_refunded` — a partial refund does not
+   * un-pay a booking — and excluding `refunded`, where nothing was kept.
+   */
+  async analytics(range: { start?: Date; end?: Date } = {}) {
+    const match: Record<string, unknown> = {};
+    if (range.start || range.end) {
+      match.createdAt = {
+        ...(range.start ? { $gte: range.start } : {}),
+        ...(range.end ? { $lte: range.end } : {}),
+      };
+    }
+
+    /**
+     * Listings per node, with their own rating.
+     *
+     * Grouped on `taxonomy.*` rather than the legacy `category`, because that is where a placement
+     * actually lives — but a listing with no taxonomy is counted under `null` rather than dropped,
+     * so the totals still add up to the real number of listings. Five such rows exist.
+     */
+    const listingRollup = await ItemModel.aggregate([
+      { $match: match },
+      {
+        $group: {
+          _id: {
+            category: "$taxonomy.category",
+            subcategory: "$taxonomy.subcategory",
+            itemType: "$taxonomy.itemType",
+          },
+          listings: { $sum: 1 },
+          active: { $sum: { $cond: [{ $ne: ["$isActive", false] }, 1, 0] } },
+          reviews: { $sum: { $ifNull: ["$totalReviews", 0] } },
+          // Averaged over listings that actually have a rating: including the zeros would report
+          // every node as near-zero, which is how the ratings bug read for months.
+          ratingSum: {
+            $sum: { $cond: [{ $gt: ["$averageRating", 0] }, "$averageRating", 0] },
+          },
+          ratedCount: { $sum: { $cond: [{ $gt: ["$averageRating", 0] }, 1, 0] } },
+          rentals: { $sum: { $ifNull: ["$totalRentals", 0] } },
+          // Boost is a paid product, so "how many of these are boosted" is a real question with a
+          // real answer. A boost with no expiry is still a boost; the scheduler leaves those alone.
+          boosted: { $sum: { $cond: [{ $eq: ["$isBoosted", true] }, 1, 0] } },
+        },
+      },
+    ]);
+
+    /** Bookings and revenue per node, reached through the item they are for. */
+    const bookingRollup = await BookingModel.aggregate([
+      ...(range.start || range.end ? [{ $match: match }] : []),
+      {
+        $lookup: {
+          from: "items",
+          localField: "item",
+          foreignField: "_id",
+          as: "itemDoc",
+          pipeline: [{ $project: { taxonomy: 1 } }],
+        },
+      },
+      { $unwind: { path: "$itemDoc", preserveNullAndEmptyArrays: true } },
+      {
+        $group: {
+          _id: {
+            category: "$itemDoc.taxonomy.category",
+            subcategory: "$itemDoc.taxonomy.subcategory",
+            itemType: "$itemDoc.taxonomy.itemType",
+          },
+          bookings: { $sum: 1 },
+          paidBookings: {
+            $sum: { $cond: [{ $in: ["$paymentStatus", PAID_PAYMENT_STATUSES] }, 1, 0] },
+          },
+          revenue: {
+            $sum: {
+              $cond: [
+                { $in: ["$paymentStatus", PAID_PAYMENT_STATUSES] },
+                { $ifNull: ["$pricing.totalAmount", 0] },
+                0,
+              ],
+            },
+          },
+          /**
+           * How far ahead people book this kind of thing, in days.
+           *
+           * Measured from when the booking was created to the rental's start **as stored**, which is
+           * the one place that is legitimate: this is a reporting average over many bookings, not a
+           * deadline for any one of them, so the five-hour zone offset DO-NOT #16 warns about is
+           * noise here rather than an error. A negative value would mean a booking created after its
+           * own start date, so those are excluded rather than averaged in.
+           */
+          leadTimeDaysSum: {
+            $sum: {
+              $let: {
+                vars: {
+                  d: {
+                    $divide: [
+                      { $subtract: ["$startDate", "$createdAt"] },
+                      1000 * 60 * 60 * 24,
+                    ],
+                  },
+                },
+                in: { $cond: [{ $gte: ["$$d", 0] }, "$$d", 0] },
+              },
+            },
+          },
+          leadTimeCount: {
+            $sum: {
+              $cond: [
+                { $gte: [{ $subtract: ["$startDate", "$createdAt"] }, 0] },
+                1,
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]);
+
+    return { listingRollup, bookingRollup };
+  }
+
   aliasKinds() {
     return ALIAS_KINDS;
   }

@@ -213,6 +213,11 @@ router.put("/users/:id/lift-suspension", ...adminGuard, ctrl.liftOwnerSuspension
 // nothing references it and a bad synonym that cannot be removed makes the dictionary too risky to
 // add to.
 router.get("/catalog", ...adminGuard, ctrl.getCatalogTree.bind(ctrl));
+/**
+ * Real per-node figures for the Products page, which was wholly fabricated until 2026-12-28.
+ * No `:param` route sits under `/catalog`, so there is nothing here to be shadowed by.
+ */
+router.get("/catalog/analytics", ...adminGuard, validate(statsQuerySchema, "query"), ctrl.getCatalogAnalytics.bind(ctrl));
 
 router.post("/catalog/categories", ...adminGuard, validate(createCategorySchema), ctrl.createCategory.bind(ctrl));
 router.put("/catalog/categories/:slug", ...adminGuard, validate(updateCategorySchema), ctrl.updateCategory.bind(ctrl));

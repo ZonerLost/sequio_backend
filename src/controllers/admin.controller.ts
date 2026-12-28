@@ -22,6 +22,26 @@ export class AdminController {
   // The admin dictionary: the half of the Smart Rental Catalog that lets the client add a synonym,
   // rename a category or prohibit an item type **without releasing a new app version**.
 
+  /**
+   * Per-node listing and booking figures, for the admin Products page.
+   *
+   * That page was entirely fabricated until 2026-12-28 — a static product list run through a
+   * seasonality model, with no API client in its service file at all. This is what replaces it.
+   *
+   * **Views are deliberately absent.** Nothing tracks them, so the mock's view count and
+   * view-to-booking conversion were inventions with no possible source; they are dropped rather
+   * than reimplemented.
+   */
+  async getCatalogAnalytics(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await catalogService.analytics({
+        start: req.query.start ? new Date(String(req.query.start)) : undefined,
+        end: req.query.end ? new Date(String(req.query.end)) : undefined,
+      });
+      sendSuccess(res, "Catalog analytics retrieved", result);
+    } catch (err) { next(err); }
+  }
+
   async getCatalogTree(_req: Request, res: Response, next: NextFunction) {
     try {
       sendSuccess(res, "Catalog retrieved", {
