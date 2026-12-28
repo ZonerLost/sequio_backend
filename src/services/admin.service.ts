@@ -810,7 +810,26 @@ export class AdminService {
         paymentIntentId: payment.stripePaymentIntentId,
         reverseTransfer: true,
         refundApplicationFee: true,
-        reason,
+        /**
+         * **Stripe's `reason` is an enum, not a sentence**, and sending the administrator's own
+         * words here failed every admin refund with a 400.
+         *
+         * It accepts exactly `duplicate`, `fraudulent` or `requested_by_customer`. This path passed
+         * the free-text reason straight through, and the panel *requires* one of at least three
+         * characters — so every refund an administrator has ever attempted was refused by Stripe
+         * before any money moved. The two other refund paths in this codebase
+         * (`owner-cancellation.service.ts`, `refund-request.service.ts`) both send
+         * `requested_by_customer`; only this one did not, which is why nothing else was affected.
+         *
+         * The administrator's prose is not lost: it is already stored on the payment as
+         * `refundReason` and on the money event, which is where a reason belongs. Stripe's field is
+         * a category for their dashboard, not our record.
+         *
+         * `requested_by_customer` is the honest category for an administrator issuing a refund on
+         * someone's behalf — `fraudulent` and `duplicate` both assert something specific that the
+         * free-text reason may well contradict.
+         */
+        reason: "requested_by_customer",
         idempotencyKey: `refund-${payment._id.toString()}`,
       });
       stripeRefundId = refund.id;
