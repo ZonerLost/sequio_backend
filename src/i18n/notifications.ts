@@ -58,6 +58,7 @@ export const FRENCH_SOURCE: Record<string, "client" | "ours"> = {
   extension_approved: "ours",
   extension_declined: "ours",
   capture_failed: "ours",
+  payment_captured: "ours",
   booking_cancelled_unpaid: "ours",
   booking_cancelled_unpaid_owner: "ours",
   booking_cancelled: "client",
@@ -108,6 +109,28 @@ export const NOTIFICATION_MESSAGES = {
       body:
         "Nous n'avons pas pu prélever le paiement pour « {itemTitle} ». Mets à jour ta carte dans " +
         "les 24 heures, sinon la réservation sera annulée.",
+    },
+  },
+
+  /**
+   * **The hold was captured.** Told to the renter, because they were last told their card was
+   * *held* — possibly a week earlier — and money then leaves their account on a schedule they
+   * cannot see. The app team found no such notification for the 2026-12-21 capture and asked
+   * whether one was meant to exist: it was not, and it should.
+   *
+   * Says the amount and that nothing further is owed, because the question a renter actually has on
+   * seeing the charge is "is this the whole of it, or is more coming".
+   */
+  payment_captured: {
+    en: {
+      title: "Payment complete",
+      body: `We've taken the {amount} payment for "{itemTitle}". Your rental is fully paid — nothing more is owed.`,
+    },
+    fr: {
+      title: "Paiement effectué",
+      body:
+        "Nous avons prélevé le paiement de {amount} pour « {itemTitle} ». Ta location est " +
+        "entièrement payée, tu n'as plus rien à régler.",
     },
   },
 

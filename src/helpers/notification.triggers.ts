@@ -281,6 +281,33 @@ export async function notifyDepositSettled(
 }
 
 /**
+ * **A held card was captured** — the renter's money has actually moved.
+ *
+ * Renter only, and that is a decision rather than an omission. The owner's position does not change
+ * at capture: under the platform charge model they are paid when the rental *ends*, so a
+ * "payment received" at this moment would tell them money is theirs when it is not — the mistake
+ * `settlement` already taught us. What the owner needs between authorization and capture is that
+ * the booking is confirmed, which `booking_accepted` already said.
+ */
+export async function notifyPaymentCaptured(
+  renterId: string,
+  itemTitle: string,
+  amountCents: number,
+  bookingId: string
+): Promise<void> {
+  await notificationService.send({
+    userId: renterId,
+    type: "payment_captured",
+    i18n: {
+      key: "payment_captured",
+      params: { itemTitle },
+      money: { amount: amountCents },
+    },
+    data: { bookingId, screen: "booking_detail" },
+  });
+}
+
+/**
  * The deposit hold was released.
  *
  * The renter only — the owner has nothing to do about it, and telling them "the deposit is gone"

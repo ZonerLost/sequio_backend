@@ -27,6 +27,17 @@ const userRepo = new UserRepository();
 const otpRepo = new OtpRepository();
 const googleClient = new OAuth2Client(ENV.GOOGLE_CLIENT_ID);
 
+/**
+ * Every Google OAuth client ID whose tokens we accept, newest config first.
+ *
+ * Deduplicated and trimmed, because these are pasted by hand into a dashboard and a stray space or a
+ * repeated value is the normal failure. Empty means "accept nothing" rather than "accept anything".
+ */
+const googleAudiences = (): string[] => {
+  const raw = `${ENV.GOOGLE_CLIENT_IDS || ""},${ENV.GOOGLE_CLIENT_ID || ""}`;
+  return [...new Set(raw.split(",").map((s) => s.trim()).filter(Boolean))];
+};
+
 export class AuthService {
   async register(data: {
     email: string;
@@ -157,11 +168,55 @@ export class AuthService {
     return { ...tokens, user: this.sanitizeUser(user) };
   }
 
+  /**
+   * **Sign in with Google.**
+   *
+   * ## A bad token is a 401, not a 500
+   *
+   * `verifyIdToken` **throws** on anything it dislikes — a malformed token, a wrong audience, an
+   * expired one — and those errors are not `AppError`s, so `errorHandler` mapped every one of them
+   * to `500 Internal server error`. Reported by the app team on 2026-12-26: *"a bad token should be
+   * a 400/401, so the app can tell 'refused' from 'server broken'."* They are right, and it is worse
+   * than cosmetic: a 500 tells a client to retry and tells an on-call engineer to go looking for an
+   * outage, when the correct response is "this token is not acceptable, stop".
+   *
+   * **The reason is logged, never returned.** Which audience we expected is a configuration detail,
+   * and an attacker probing for accepted client IDs should learn nothing from the response — the
+   * same rule `apple-auth.helper.ts` follows, where every failure answers one 401.
+   *
+   * ## Several audiences, because one app has several client IDs
+   *
+   * `verifyIdToken` accepts an array, and a mobile app genuinely needs one: Google issues the ID
+   * token against the **Web/server** client ID on Android and a different one on iOS, so a single
+   * value refuses one platform or the other. `GOOGLE_CLIENT_IDS` takes a comma-separated list and
+   * falls back to the old singular `GOOGLE_CLIENT_ID`, so nothing breaks before the new value is
+   * pushed.
+   *
+   * **It has no default, deliberately** — like `APPLE_BUNDLE_ID`. A guessed audience accepts tokens
+   * Google signed for somebody else's app, which are cryptographically perfect and belong to another
+   * product's users. Unset refuses everything, loudly.
+   */
   async googleLogin(idToken: string, language: string = "en") {
-    const ticket = await googleClient.verifyIdToken({
-      idToken,
-      audience: ENV.GOOGLE_CLIENT_ID,
-    });
+    const audience = googleAudiences();
+    if (audience.length === 0) {
+      logger.error("[auth/google] no GOOGLE_CLIENT_IDS configured — refusing every token");
+      throw new AppError("Google sign-in is not configured", HTTP_STATUS.UNAUTHORIZED);
+    }
+
+    let ticket;
+    try {
+      ticket = await googleClient.verifyIdToken({ idToken, audience });
+    } catch (err) {
+      // The commonest cause by far is an audience mismatch, which looks identical to a forged token
+      // from the outside — so the expected list goes to the log, where whoever is debugging the
+      // client can actually find it.
+      logger.warn("[auth/google] token rejected", {
+        reason: err instanceof Error ? err.message : String(err),
+        acceptedAudiences: audience,
+      });
+      throw new AppError("Invalid Google token", HTTP_STATUS.UNAUTHORIZED);
+    }
+
     const payload = ticket.getPayload();
     if (!payload || !payload.email)
       throw new AppError("Invalid Google token", HTTP_STATUS.UNAUTHORIZED);

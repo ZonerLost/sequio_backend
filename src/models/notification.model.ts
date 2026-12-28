@@ -36,6 +36,12 @@ export const NOTIFICATION_TYPES = [
   "dispute_resolved",
   "payment_received",
   /**
+   * A held card was captured 48 hours before the rental. Separate from `payment_received`, which is
+   * a renter paying at booking time: here the money leaves on a schedule the renter cannot see,
+   * days after they were last told it was only held.
+   */
+  "payment_captured",
+  /**
    * Section 0: a deferred capture declined 48 hours before the rental, and the renter has 24 hours
    * to fix their card. Separate from `payment_received` because an owner may reasonably want to
    * hear about money arriving and not about somebody else's card failing — and the admin panel

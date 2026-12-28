@@ -21,6 +21,11 @@ export const ENV = {
   AWS_S3_BUCKET: process.env.AWS_S3_BUCKET || "zonerlost-media",
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || "",
   /**
+   * Comma-separated, because one app has a client ID per platform and `verifyIdToken` takes a list.
+   * No default: a guessed audience accepts tokens Google signed for another product's users.
+   */
+  GOOGLE_CLIENT_IDS: process.env.GOOGLE_CLIENT_IDS || "",
+  /**
    * The iOS bundle id Apple identity tokens must name as their audience.
    *
    * **No default.** A fallback would make the audience check pass against whatever was guessed,

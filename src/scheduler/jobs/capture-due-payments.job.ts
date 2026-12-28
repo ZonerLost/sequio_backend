@@ -9,7 +9,7 @@ import {
 import { recordMoneyEvent } from "../../helpers/money-event.helper";
 import { ItemModel } from "../../models/item.model";
 import { UserModel } from "../../models/user.model";
-import { notifyCaptureFailed } from "../../helpers/notification.triggers";
+import { notifyCaptureFailed, notifyPaymentCaptured } from "../../helpers/notification.triggers";
 import { logger } from "../../config/logger";
 import { ScheduledJob, JobResult } from "../scheduler";
 
@@ -67,6 +67,45 @@ const MAX_ATTEMPTS = 6;
 
 /** Their §0: how long the renter has to fix a declined card before the booking is cancelled. */
 export const GRACE_HOURS = 24;
+
+/**
+ * Tell the renter their held card was actually charged.
+ *
+ * The app team found no such notification for the 2026-12-21 capture and asked whether one was
+ * meant to exist. It was not — and it is the one notification this flow most obviously needed: the
+ * renter was last told their card was *held*, possibly a week earlier, and the money then leaves on
+ * a schedule only this job can see.
+ *
+ * **`await`ed rather than fired and forgotten**, which is the opposite of DO-NOT #8 and correct for
+ * the same reason `return-photo-reminder` does it: the scheduler already wraps this run, so a
+ * rejection cannot reach `server.ts` and kill the process. The item lookup is one query on a path
+ * that has just made several Stripe round trips.
+ *
+ * It never throws past itself. A notification failure must not turn a **successful capture** into an
+ * error the next tick retries — a retry there is a second charge, which is far worse than a missing
+ * message.
+ */
+const tellTheRenter = async (
+  payer: unknown,
+  itemId: unknown,
+  cents: number,
+  bookingId: unknown
+): Promise<void> => {
+  try {
+    const item = await ItemModel.findById(itemId).select("title").lean();
+    await notifyPaymentCaptured(
+      String(payer),
+      item?.title ?? "your booking",
+      cents,
+      String(bookingId)
+    );
+  } catch (err) {
+    logger.error(
+      `[capture-due-payments] captured but could not notify the renter for booking ${String(bookingId)}: ` +
+        (err instanceof Error ? err.message : String(err))
+    );
+  }
+};
 
 const captureDuePayments = async (): Promise<JobResult> => {
   if (!stripeConfigured()) return { skipped: "stripe_not_configured" };
@@ -281,6 +320,7 @@ const captureDuePayments = async (): Promise<JobResult> => {
         counts.captured += 1;
         counts.capturedCents += cents;
         counts.savedCardCharged += 1;
+        await tellTheRenter(row.payer, bookingItemId, cents, row.booking);
         continue;
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -398,6 +438,7 @@ const captureDuePayments = async (): Promise<JobResult> => {
 
       counts.captured += 1;
       counts.capturedCents += cents;
+      await tellTheRenter(row.payer, bookingItemId, cents, row.booking);
     } catch (err) {
       /**
        * A declined capture is the renter's card failing 48 hours before their rental. The error is

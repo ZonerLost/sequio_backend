@@ -92,6 +92,23 @@ const renderStored = (notification: unknown, lang: Language): unknown => {
   const get = (k: string): string | undefined =>
     rawData instanceof Map ? rawData.get(k) : (rawData as Record<string, string> | undefined)?.[k];
 
+  /**
+   * **A `Map` must be flattened before it reaches `res.json`, or the whole field vanishes.**
+   *
+   * `JSON.stringify(new Map([["a","b"]]))` is `{}` — not an error, not a warning, just an empty
+   * object. `findByUser` returns hydrated documents and `toObject()` keeps `data` as a real `Map`,
+   * so **every** notification `GET /notifications` has ever returned carried `data: {}`. The reads
+   * above work because they go through `get()` and handle both shapes; only the serialised copy was
+   * empty, which is why nothing failed anywhere a test could see it.
+   *
+   * The app team reported this on 2026-12-22 as "the stored in-app notification for a message has
+   * `data: {}`, unlike the push". The push was fine because `sendFCMPush` is handed `payload.data`
+   * as a plain object before it is ever written. They read it as a chat-specific gap; it was every
+   * notification type, so **no tap in the in-app list could route anywhere** — bookings, refunds,
+   * disputes and reminders all lost their `bookingId` / `screen` on the way out.
+   */
+  if (rawData instanceof Map) plain.data = Object.fromEntries(rawData);
+
   const key = get("i18nKey");
   const storedLang = get("i18nLang");
   if (!key) return plain;
@@ -255,7 +272,24 @@ export class NotificationService {
     // is the one place where translating client-side is not an option.
     // Deliberately not awaited (DO-NOT #8) — a push is fire-and-forget and the stored row is the
     // record. `sendFCMPush` swallows everything anyway, so the `.catch` is belt and braces.
-    this.sendFCMPush(data.userId, rendered.title, rendered.body, payload.data, recipient.fcmToken).catch(
+    /**
+     * **`type` rides on the push, not only on the stored row.**
+     *
+     * The row carries `type` as a top-level column, so the in-app list has always had it; the push
+     * only ever got `payload.data`, which does not. The app therefore had to route a tap off
+     * `screen` and guess — reported 2026-12-22: *"please add `type` … so the app does not have to
+     * guess."* It is added here rather than in all 29 triggers because it is the same value the row
+     * is already stored with, and a value derived in one place cannot drift from itself.
+     *
+     * Put **after** the spread so a trigger can never shadow it with a different `type`: the row and
+     * the push must agree, or a tap opens a screen that contradicts the list it came from.
+     */
+    const pushData: Record<string, string> = {
+      ...(payload.data as Record<string, string> | undefined),
+      type: data.type,
+    };
+
+    this.sendFCMPush(data.userId, rendered.title, rendered.body, pushData, recipient.fcmToken).catch(
       () => {}
     );
   }
