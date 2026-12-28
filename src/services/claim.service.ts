@@ -18,6 +18,8 @@ import { depositService } from "./deposit.service";
 import { notifyClaimOpened, notifyClaimResponse, notifyClaimDecided } from "../helpers/notification.triggers";
 import { recordMoneyEvent } from "../helpers/money-event.helper";
 import { logger } from "../config/logger";
+import { signUrls } from "../helpers/s3.helper";
+import { EVIDENCE_URL_TTL_SECONDS } from "./dispute.service";
 
 /**
  * Section 4 — problems and claims.
@@ -536,7 +538,37 @@ export class ClaimService {
       : [];
     const bookingById = new Map(bookings.map((b) => [String(b._id), b]));
 
+    /**
+     * **Evidence is signed here, or every image on the screen answers 403.**
+     *
+     * `disputes/<id>/evidence` is deliberately absent from the bucket policy — it is damage claims
+     * and quasi-legal material, not catalogue photos — so a raw URL is readable by nobody. This path
+     * went straight to `.lean()` and returned the stored URLs, which is exactly how booking condition
+     * photos were broken for months: uploaded fine, stored fine, and 403 to every viewer.
+     *
+     * Signed in one pass over the page rather than per row on open, because the queue shows
+     * thumbnails. `signUrls` presigns locally, so this is arithmetic rather than round trips.
+     * A signing failure falls back to the raw URL — a broken image beats a broken queue — which is
+     * what `signUrls` already does internally.
+     */
+    const signedByRow = new Map<string, string[]>();
+    await Promise.all(
+      rows.map(async (r) => {
+        const urls = (r.evidence as string[] | undefined) ?? [];
+        if (urls.length) {
+          signedByRow.set(String(r._id), await signUrls(urls, EVIDENCE_URL_TTL_SECONDS));
+        }
+      })
+    );
+
     return rows.map((r) => {
+      const signed = signedByRow.get(String(r._id));
+      if (signed) {
+        (r as unknown as Record<string, unknown>).evidence = signed;
+        (r as unknown as Record<string, unknown>).evidenceUrlsExpireAt = new Date(
+          Date.now() + EVIDENCE_URL_TTL_SECONDS * 1000
+        );
+      }
       const booking = bookingById.get(String(getId(r.booking)));
       const base = {
         ...r,
