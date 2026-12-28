@@ -499,6 +499,24 @@ export class ClaimService {
    * fact about now rather than about the claim — a stored flag would need a job to flip it and
    * would be wrong for the minutes between the deadline and the tick.
    */
+  /**
+   * The administrator's queue.
+   *
+   * **Every row carries `suggestedRemedy`, and that is the point of the screen.** `withRemedy`
+   * exists precisely so "the admin screen and the claimant see the same reasoning" — its own comment
+   * — but until 2026-12-28 it was called from `open()` alone, the claimant's view. The admin paths
+   * never computed it, because neither loads the booking, so whoever had to decide a claim saw a
+   * number box and no guidance. A figure with no reasoning beside it is one somebody will either
+   * rubber-stamp or distrust, and both are failures.
+   *
+   * **The bookings are fetched in one `$in`, not one query per row.** At the 200-row cap the naive
+   * version is 200 round trips on a screen that loads on every visit. Only the three fields
+   * `withRemedy` actually reads are selected.
+   *
+   * A claim whose booking has gone keeps its row and gets `suggestedRemedy: null` rather than being
+   * dropped: a claim nobody can see is worse than one the screen cannot price, and the decision can
+   * still be made by hand.
+   */
   async listForAdmin(filter: { stage?: ClaimStage; status?: string } = {}) {
     const q: Record<string, unknown> = { claimStage: { $exists: true } };
     if (filter.stage) q.claimStage = filter.stage;
@@ -509,15 +527,38 @@ export class ClaimService {
       .populate("reportedAgainst", "firstName lastName email")
       .limit(200)
       .lean();
-    return rows.map((r) => ({
-      ...r,
-      responseOverdue:
-        !r.response?.at && r.respondBy ? Date.now() > new Date(r.respondBy).getTime() : false,
-      freezesPayout: r.claimStage
-        ? PAYOUT_FREEZING_STAGES.includes(r.claimStage) &&
-          ["open", "under_review"].includes(r.status)
-        : false,
-    }));
+
+    const bookingIds = [...new Set(rows.map((r) => String(getId(r.booking))).filter(Boolean))];
+    const bookings = bookingIds.length
+      ? await BookingModel.find({ _id: { $in: bookingIds } })
+          .select("pricing totalDays handover")
+          .lean()
+      : [];
+    const bookingById = new Map(bookings.map((b) => [String(b._id), b]));
+
+    return rows.map((r) => {
+      const booking = bookingById.get(String(getId(r.booking)));
+      const base = {
+        ...r,
+        responseOverdue:
+          !r.response?.at && r.respondBy ? Date.now() > new Date(r.respondBy).getTime() : false,
+        freezesPayout: r.claimStage
+          ? PAYOUT_FREEZING_STAGES.includes(r.claimStage) &&
+            ["open", "under_review"].includes(r.status)
+          : false,
+      };
+      if (!booking) return { ...base, suggestedRemedy: null };
+
+      // `withRemedy` recomputes `freezesPayout` from the stage alone; the row's own value above also
+      // accounts for the status, so a decided claim does not read as still freezing anything. Spread
+      // in this order so the narrower one wins.
+      const { freezesPayout: _stageOnly, ...withSuggestion } = this.withRemedy(
+        base as unknown as Record<string, unknown>,
+        booking as never,
+        null
+      );
+      return { ...withSuggestion, freezesPayout: base.freezesPayout };
+    });
   }
 
   /** The stage's own window. Each is a different question, so each gets its own sentence. */
