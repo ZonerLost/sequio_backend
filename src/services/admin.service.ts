@@ -12,6 +12,7 @@ import {
 } from "../models/account-action.model";
 import { BookingModel } from "../models/booking.model";
 import { PaymentModel, chargeModelOf } from "../models/payment.model";
+import { logger } from "../config/logger";
 import { EcoImpactModel } from "../models/eco.model";
 import { ReviewModel } from "../models/review.model";
 import { getId } from "../helpers/id.helper";
@@ -805,6 +806,11 @@ export class AdminService {
     }
 
     let stripeRefundId: string | undefined;
+    /**
+     * Set when the renter was refunded but the owner's share could not be clawed back yet, in cents.
+     * Recorded rather than retried here: the money is owed to Atussa and recoverable later.
+     */
+    let reversalOutstanding: number | undefined;
     if (payment.stripePaymentIntentId && stripeConfigured()) {
       /**
        * **Destination-charge parameters only on a destination charge.**
@@ -875,6 +881,68 @@ export class AdminService {
          * reads `refunded`, so a second attempt is refused by us first.
          */
         idempotencyKey: `refund-${payment._id.toString()}-${chargeModelOf(payment)}`,
+      }).catch(async (err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+
+        /**
+         * **The owner has already spent it — refund the renter anyway.**
+         *
+         * On a destination charge Stripe tries to claw the owner's share back out of their connected
+         * account, and refuses the *entire refund* if their balance cannot cover it:
+         * *"The recipient of this transfer does not have sufficient funds … you can set
+         * 'reverse_transfer' to false … and run /transfers/:id/reversal separately later."*
+         *
+         * Taking that advice is the only defensible reading. **Holding a renter's money back because
+         * the owner withdrew theirs punishes the wrong person** — the renter is owed a refund on a
+         * decision Atussa made, and the owner's share becomes a debt to Atussa rather than a reason
+         * to refuse. This is precisely the risk `owner-cancellation` documents as "the operation
+         * that argues hardest for Phase 2": today the owner already has the money and may have
+         * taken it out.
+         *
+         * So: retry without the reversal, and record what is still owed in `reversalOutstanding`,
+         * which the payout service already understands. The transfer can be reversed later through
+         * `reverseTransfer()` once the account has funds.
+         *
+         * **The retry needs its own idempotency key**, because the body differs — the lesson from
+         * the fix immediately before this one. Stripe caches parameters against a key for 24 hours.
+         */
+        if (!/sufficient funds/i.test(message)) throw err;
+
+        logger.warn(
+          `[admin-refund] reversal refused for payment ${payment._id.toString()}: ${message}. ` +
+            `Refunding the renter and recording the owner's share as outstanding.`
+        );
+        /**
+         * **What was transferred to the owner, not what the renter paid.**
+         *
+         * A destination charge sends the owner their payout and keeps the rest as the application
+         * fee, so the amount that could not be clawed back is `pricing.ownerPayout.amount` — $837.50
+         * of a $1,044.44 payment on the one affected row. The first version of this recorded the
+         * full payment and would have overstated the debt by $206.94, which is worse than recording
+         * nothing: somebody chases a figure that was never owed.
+         *
+         * **Absent means unknown, so nothing is written.** Bookings priced before 2026-09-29 carry
+         * no `ownerPayout` at all, and guessing a number for those is the same mistake one step
+         * removed. The warning below is then the only record, which is the honest outcome.
+         */
+        const bookingForPayout = await BookingModel.findById(getId(payment.booking))
+          .select("pricing.ownerPayout")
+          .lean();
+        const ownerShare = bookingForPayout?.pricing?.ownerPayout?.amount;
+        if (typeof ownerShare === "number") {
+          reversalOutstanding = Math.round(ownerShare * 100);
+        } else {
+          logger.error(
+            `[admin-refund] payment ${payment._id.toString()} was refunded without reversing the ` +
+              `owner's share, and the booking carries no ownerPayout — the amount owed cannot be ` +
+              `recorded and needs working out by hand.`
+          );
+        }
+        return createRefund({
+          paymentIntentId: payment.stripePaymentIntentId as string,
+          reason: "requested_by_customer",
+          idempotencyKey: `refund-${payment._id.toString()}-norev`,
+        });
       });
       stripeRefundId = refund.id;
     }
@@ -883,6 +951,7 @@ export class AdminService {
       payment._id,
       {
         status: "refunded",
+        ...(reversalOutstanding ? { reversalOutstanding } : {}),
         refundedAt: new Date(),
         refundReason: reason,
         ...(stripeRefundId ? { stripeRefundId } : {}),
