@@ -11,7 +11,7 @@ import {
   AccountActionReason,
 } from "../models/account-action.model";
 import { BookingModel } from "../models/booking.model";
-import { PaymentModel } from "../models/payment.model";
+import { PaymentModel, chargeModelOf } from "../models/payment.model";
 import { EcoImpactModel } from "../models/eco.model";
 import { ReviewModel } from "../models/review.model";
 import { getId } from "../helpers/id.helper";
@@ -806,10 +806,30 @@ export class AdminService {
 
     let stripeRefundId: string | undefined;
     if (payment.stripePaymentIntentId && stripeConfigured()) {
+      /**
+       * **Destination-charge parameters only on a destination charge.**
+       *
+       * `reverse_transfer` tells Stripe to claw back the transfer that paid the owner. On a
+       * **platform** charge there is no transfer — the money is in Atussa's own balance and the
+       * owner is paid later by `release-owner-payouts` — so Stripe refuses the whole refund with
+       * *"Cannot reverse transfer on charge … because it does not have an associated transfer."*
+       *
+       * This path sent both flags unconditionally, and the live charge model is `platform`, so
+       * **every admin refund failed** — on top of the `reason` bug fixed the same day. Reported from
+       * the panel on 2026-12-29 with that exact Stripe message.
+       *
+       * `cancellation.service.ts` and `owner-cancellation.service.ts` both already gate on the
+       * model. Only this path did not, which is the same shape as the `reason` bug: three callers,
+       * two correct, and the admin one the odd one out.
+       *
+       * `chargeModelOf` is the right reader because **a missing value means `destination`**
+       * (DO-NOT #13) — two legacy payments on production have no `chargeModel` at all.
+       */
       const refund = await createRefund({
         paymentIntentId: payment.stripePaymentIntentId,
-        reverseTransfer: true,
-        refundApplicationFee: true,
+        ...(chargeModelOf(payment) === "destination"
+          ? { reverseTransfer: true, refundApplicationFee: true }
+          : {}),
         /**
          * **Stripe's `reason` is an enum, not a sentence**, and sending the administrator's own
          * words here failed every admin refund with a 400.
