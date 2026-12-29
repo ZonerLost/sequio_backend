@@ -850,7 +850,31 @@ export class AdminService {
          * free-text reason may well contradict.
          */
         reason: "requested_by_customer",
-        idempotencyKey: `refund-${payment._id.toString()}`,
+        /**
+         * **The key carries the parameters, because Stripe caches them against it.**
+         *
+         * Stripe holds an idempotency key for 24 hours *with the request body it first saw*, and
+         * refuses a later call that reuses the key with anything different: *"Keys for idempotent
+         * requests can only be used with the same parameters they were first used with."*
+         *
+         * A bare `refund-<paymentId>` therefore survives only until the payload changes. Both
+         * refund fixes on 2026-12-28/29 changed it — first the `reason`, then the destination-charge
+         * flags — so the failed attempts had already cached the broken body, and the corrected call
+         * was rejected on the key rather than on its merits. Reported from the panel immediately
+         * after the second fix went live.
+         *
+         * Including the charge model is not decoration: it is the only thing that now varies the
+         * body, so the key is stable for a genuine retry of the same refund and different for a
+         * materially different one. It is the convention the rest of this codebase already follows —
+         * `cancel-${tier}-…`, `reverse-${paymentId}-${amountCents}`, `pi-${bookingId}-${cents}-…`.
+         *
+         * **If you change what this sends to Stripe, change this key in the same commit.**
+         *
+         * Double-refund protection does not rest on this key and never did: the `status !==
+         * "completed"` guard above runs before Stripe is called at all, and a refunded payment
+         * reads `refunded`, so a second attempt is refused by us first.
+         */
+        idempotencyKey: `refund-${payment._id.toString()}-${chargeModelOf(payment)}`,
       });
       stripeRefundId = refund.id;
     }
@@ -875,8 +899,15 @@ export class AdminService {
       actor: { kind: "admin" },
       reason,
       stripeId: stripeRefundId,
-      // Keyed on the payment, matching the Stripe idempotency key a few lines up: one full refund
-      // per payment is all this endpoint can ever do.
+      /**
+       * **Deliberately NOT the same key as the Stripe call above**, which now carries the charge
+       * model so it changes when the request body does.
+       *
+       * This one guards our own ledger and must stay stable for the life of the payment: one full
+       * refund per payment is all this endpoint can do, so a retry must never write a second row.
+       * Tying it to the Stripe key would mean a future payload change silently permitted a
+       * duplicate ledger entry — the opposite of what each key is for.
+       */
       idempotencyKey: `refund-${payment._id.toString()}`,
     });
 
