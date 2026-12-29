@@ -384,9 +384,24 @@ export class CatalogService {
     if (query.kind) filter.kind = query.kind;
     if (query.approved !== undefined) filter.approved = query.approved;
     if (query.search) {
-      // Matched on the normalised form, because that is what search matches — an administrator
-      // looking for "Kärcher" has to find the row stored as "karcher".
-      filter.normalized = { $regex: normalise(query.search).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+      /**
+       * Matches the normalised **phrase** or the **item type** it points at.
+       *
+       * Phrase-only was the obvious reading and is not what anybody searches for. The aliases on
+       * production are mostly French and brand terms — "perceuse", "Kärcher", "nettoyeur haute
+       * pression" — so an administrator asking "what maps to drills?" typed `drill`, matched no
+       * phrase, and got an empty table while aliases pointing at `drill` sat right there. An empty
+       * result reads as "there are none", which was false.
+       *
+       * Normalising first is still right for the phrase half: somebody looking for "Kärcher" has to
+       * find the row stored as "karcher". The item type is a slug and is matched raw.
+       */
+      const needle = normalise(query.search).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const rawNeedle = String(query.search).trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      filter.$or = [
+        { normalized: { $regex: needle, $options: "i" } },
+        { itemType: { $regex: rawNeedle, $options: "i" } },
+      ];
     }
 
     const [aliases, total] = await Promise.all([
